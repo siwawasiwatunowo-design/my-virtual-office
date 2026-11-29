@@ -58,6 +58,15 @@
 
     var internCount = {};  // parent key -> count from the server
     var helperTasks = {};  // parent key -> latest persisted Hermes child task metadata
+    // Permanent Hermes team companions. These are visual office residents, not Hermes profiles.
+    var TEAM_ROLES = [
+        { id: 'reviewer', name: 'Susi', title: 'Reviewer' },
+        { id: 'researcher', name: 'Arka', title: 'Researcher' },
+        { id: 'builder_executor', name: 'Raka', title: 'Builder' }
+    ];
+    var teamMembers = []; // persistent role characters beside the real Hermes parent agent
+    var teamTasks = {};   // parent key -> persisted child task metadata, independent of the interns setting
+    var teamParentKey = '';
     var internsKnown = {}; // parent key -> helpers already running at page load (seated, no walk-in)
     var internShare = {};  // parent key -> intern characters it may show (the fair share under the cap)
     var maxShown = MAX_SHOWN;
@@ -168,7 +177,8 @@
     function pickSeat(parent, sp) {
         var h = H(), a = agentOf(parent);
         sp = sp || (h.spots ? h.spots() : {});
-        var taken = interns.filter(function (it) { return it.seat && it.phase !== 'fading'; }).map(function (it) { return it.seat; });
+        var taken = interns.filter(function (it) { return it.seat && it.phase !== 'fading'; }).map(function (it) { return it.seat; })
+            .concat(teamMembers.filter(function (it) { return it.seat; }).map(function (it) { return it.seat; }));
         var used = {};
         taken.forEach(function (p) { used[spotKey(p)] = 1; });
         var base = deskOf(a) || sp.front;
@@ -331,6 +341,144 @@
         ctx.fillStyle = '#ffffff'; ctx.fillRect(-3, -12, 6, 4);
         ctx.fillStyle = '#1e88e5'; ctx.fillRect(-3, -12, 6, 1);
         ctx.fillStyle = '#90a4ae'; ctx.fillRect(-2, -10, 4, 1);
+    }
+
+
+    // ================= persistent Hermes team =================
+    // Sandi is the actual Hermes-connected office agent. Susi, Arka and Raka are
+    // persistent visual teammates; they never create provider connections or chat agents.
+    function findHermesParent() {
+        var h = H(), rows = h && h.agents ? h.agents() : [];
+        for (var i = 0; i < rows.length; i++) {
+            var a = rows[i], kind = a && a.provider && String(a.provider.kind || '').toLowerCase();
+            if (kind === 'hermes' && a.key) return a;
+        }
+        return null;
+    }
+    function teamTaskFor(parent, role) {
+        var rows = (teamTasks[parent] || []).filter(function (t) { return t && t.role === role; });
+        if (!rows.length) return null;
+        var active = rows.filter(function (t) { return t.status === 'running' || t.status === 'queued'; });
+        if (active.length) return active[active.length - 1];
+        return rows[rows.length - 1];
+    }
+    function teamRole(roleId) {
+        for (var i = 0; i < TEAM_ROLES.length; i++) if (TEAM_ROLES[i].id === roleId) return TEAM_ROLES[i];
+        return null;
+    }
+    function decorateTeam(ctx, ch) {
+        var role = ch && ch._lifeTeamMember ? ch._lifeTeamMember.role : null;
+        var color = role ? roleColor(role.id) : ROLE_COLORS.unmapped;
+        ctx.fillStyle = color;
+        ctx.fillRect(-5, -20, 1, 6); ctx.fillRect(4, -20, 1, 6);
+        ctx.fillRect(-4, -14, 1, 2); ctx.fillRect(3, -14, 1, 2);
+        ctx.fillStyle = '#263238'; ctx.fillRect(-4, -13, 8, 6);
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(-3, -12, 6, 4);
+        ctx.fillStyle = color; ctx.fillRect(-3, -12, 6, 2);
+    }
+    function removeTeamMembers() {
+        var h = H();
+        if (h) teamMembers.forEach(function (m) { h.removeExtra(m.ch); });
+        teamMembers = [];
+    }
+    function syncTeamRoster() {
+        if (!life.enabled()) return;
+        var h = H(), parent = findHermesParent();
+        if (!h || !parent) return;
+        if (teamParentKey && teamParentKey !== parent.key) removeTeamMembers();
+        teamParentKey = parent.key;
+        var sp = h.spots ? h.spots() : {};
+        TEAM_ROLES.forEach(function (role) {
+            var member = teamMembers.find(function (m) { return m.role.id === role.id; });
+            if (!member) {
+                var seat = pickSeat(teamParentKey, sp);
+                if (!seat) return;
+                var ch = h.makeCharacter({ id: 'hermes-team-' + role.id, seed: 'hermes-team:' + role.id,
+                    x: seat.x, y: seat.y, color: roleColor(role.id), decorate: decorateTeam, alpha: 1 });
+                member = { id: 'hermes-team-' + role.id, parent: teamParentKey, role: role, ch: ch, seat: seat, task: null };
+                ch._lifeTeamMember = member;
+                h.addExtra(ch);
+                h.place(ch, seat.x, seat.y, { sit: !!seat.sit });
+                h.pose(ch, null);
+                teamMembers.push(member);
+            }
+            member.task = teamTaskFor(teamParentKey, role.id);
+            var active = member.task && (member.task.status === 'running' || member.task.status === 'queued');
+            member.ch.color = roleColor(role.id);
+            member.ch.state = active ? 'working' : 'idle';
+            if (member.seat) h.place(member.ch, member.seat.x, member.seat.y, { sit: !!member.seat.sit });
+            if (parent) h.face(member.ch, parent.x >= member.ch.x ? 1 : -1);
+        });
+        if (h.markDirty) h.markDirty();
+    }
+    function syncTeamState(snap) {
+        var restored = snap && snap.open && snap.open.helperTasks && typeof snap.open.helperTasks === 'object' ? snap.open.helperTasks : {};
+        teamTasks = {};
+        Object.keys(restored).forEach(function (key) {
+            teamTasks[key] = Array.isArray(restored[key]) ? restored[key].slice(-20) : [];
+        });
+        syncTeamRoster();
+    }
+    function onTeamTask(ev) {
+        var parent = String(ev.agent || ''), taskId = String(ev.taskId || '');
+        if (!parent || !taskId || !teamRole(ev.role)) return;
+        var rows = teamTasks[parent] || (teamTasks[parent] = []);
+        var index = rows.findIndex(function (t) { return String(t.taskId || '') === taskId; });
+        var task = { taskId: taskId, role: ev.role, status: ev.status, title: ev.title || '',
+            tool: ev.tool || '', progress: ev.progress || '', result: ev.result || '', model: ev.model || '' };
+        if (index >= 0) rows[index] = task; else rows.push(task);
+        if (rows.length > 20) rows.splice(0, rows.length - 20);
+        syncTeamRoster();
+    }
+    function teamStatus(member) {
+        var task = member.task;
+        return task && (task.status === 'running' || task.status === 'queued') ? 'Working' : 'Idle';
+    }
+    function drawTeamScreen(ctx) {
+        var h = H(), sp = SP();
+        if (!h || !sp || (h.editMode && h.editMode())) return;
+        var taken = [];
+        teamMembers.forEach(function (m) {
+            var p = h.worldToCanvas(m.ch.x, m.ch.y - 48);
+            var label = m.role.name + ' · ' + m.role.title + ' · ' + teamStatus(m);
+            var r = sp.label(ctx, label, p.x, p.y, { kind: teamStatus(m) === 'Working' ? 'warning' : 'neutral', avoid: taken });
+            if (r) taken.push(r);
+        });
+        var parent = teamParentKey && agentOf(teamParentKey);
+        if (parent && parent._ctl && parent._ctl.tag) {
+            var tag = parent._ctl.tag;
+            var r = sp.label(ctx, 'Sandi · Lead', tag.x, tag.y + tag.h / 2 + 12, { kind: 'neutral', avoid: taken });
+            if (r) taken.push(r);
+        }
+    }
+    function teamHitTest(x, y, touch) {
+        var h = H(), sp = SP();
+        if (!h || !sp || !h.worldToCanvas || (h.editMode && h.editMode())) return null;
+        for (var i = teamMembers.length - 1; i >= 0; i--) {
+            var m = teamMembers[i];
+            if (sp.hitRect(bodyBox(h, m.ch), x, y, touch)) return { kind: 'team', member: m, key: m.parent };
+        }
+        return null;
+    }
+    function teamClick(x, y, touch) {
+        var hit = teamHitTest(x, y, touch), h = H();
+        if (!hit || !h || !h.openChat) return false;
+        h.openChat(hit.key, { panel: 'tasks' });
+        return true;
+    }
+    function teamHover(x, y) { return !!teamHitTest(x, y, false); }
+    function teamHitLabel(hit) {
+        var m = hit.member, task = m.task;
+        var text = m.role.name + ' · ' + m.role.title + ' — ' + teamStatus(m);
+        if (task && task.title) text += ' — ' + life.clip(task.title, 64);
+        if (task && task.tool) text += ' · ' + life.clip(task.tool, 32);
+        if (task && task.progress) text += ' · ' + life.clip(task.progress, 80);
+        if (task && task.result && teamStatus(m) === 'Idle') text += ' · ' + life.clip(task.result, 80);
+        return life.clip(text, 180);
+    }
+    function teamHitAnchor(hit) {
+        var h = H(), m = hit && hit.member;
+        return h && m ? h.worldToCanvas(m.ch.x, m.ch.y - 50) : null;
     }
 
     // ================= handoffs =================
@@ -590,6 +738,9 @@
                 if (interns[i].phase !== 'fading' && sp.hitRect(bodyBox(h, interns[i].ch), x, y, touch)) return { kind: 'intern', it: interns[i], key: interns[i].parent };
             }
         }
+        for (i = teamMembers.length - 1; i >= 0; i--) {
+            if (sp.hitRect(bodyBox(h, teamMembers[i].ch), x, y, touch)) return { kind: 'team', member: teamMembers[i], key: teamMembers[i].parent };
+        }
         var perDesk = {};
         if (on('visitors')) {
             for (i = 0; i < envelopes.length; i++) {
@@ -622,6 +773,7 @@
     function stillThere(hit) {
         if (!hit) return false;
         if (hit.kind === 'intern') return interns.indexOf(hit.it) >= 0;
+        if (hit.kind === 'team') return teamMembers.indexOf(hit.member) >= 0;
         if (hit.kind === 'courier') return couriers.indexOf(hit.c) >= 0;
         if (hit.kind === 'envelope') return envelopes.indexOf(hit.e) >= 0;
         if (hit.kind === 'clock') return clocks[hit.key] === hit.clock;
@@ -629,6 +781,7 @@
         return false;
     }
     function hitLabel(hit) {
+        if (hit.kind === 'team') return teamHitLabel(hit);
         if (hit.kind === 'intern') {
             var it = hit.it, task = it.task || helperTaskFor(it.parent, it.index);
             var role = ROLE_NAMES[it.roleId] || ROLE_NAMES.unmapped;
@@ -644,7 +797,7 @@
         return '';
     }
     function hitAnchor(h, hit) {
-        var ch = hit.kind === 'intern' ? hit.it.ch : hit.kind === 'courier' ? hit.c.ch : null;
+        var ch = hit.kind === 'team' ? hit.member.ch : hit.kind === 'intern' ? hit.it.ch : hit.kind === 'courier' ? hit.c.ch : null;
         if (ch) return h.worldToCanvas(ch.x, ch.y - 50);
         var a = agentOf(hit.key);
         if (!a) return null;
@@ -702,7 +855,7 @@
     function click(x, y, touch) {
         var hit = hitTest(x, y, touch), h = H();
         if (!hit || !h || !h.openChat) return false;
-        if (hit.kind === 'intern') { h.openChat(hit.key, { panel: 'tasks' }); return true; }
+        if (hit.kind === 'intern' || hit.kind === 'team') { h.openChat(hit.key, { panel: 'tasks' }); return true; }
         if (hit.kind === 'courier' || hit.kind === 'envelope') {
             var session = hit.kind === 'courier' ? hit.c.session : hit.e.session;
             clearEnvelopes(hit.key);
@@ -798,6 +951,20 @@
             else if (id) clearEnvelopes(String(id));
         });
     }
+
+    // The persistent role roster is deliberately independent of the optional Interns setting.
+    // It is visual-only: the actual Hermes parent remains the sole chat-capable agent.
+    life.feature('hermes-team-roster', {
+        order: 19,
+        onState: syncTeamState,
+        onEvent: function (ev) { if (ev && ev.type === 'helper.task') onTeamTask(ev); },
+        onRoster: syncTeamRoster,
+        drawScreen: drawTeamScreen,
+        click: teamClick,
+        hover: teamHover,
+        reset: function () { removeTeamMembers(); teamParentKey = ''; },
+        _debug: function () { return teamMembers.map(function (m) { return { role: m.role.id, name: m.role.name, status: teamStatus(m), task: m.task && m.task.title || '' }; }); }
+    });
 
     // root.VOLifeCrew: the registered feature (tests and debugging read its _ helpers).
     root.VOLifeCrew = life.feature('crew', {
