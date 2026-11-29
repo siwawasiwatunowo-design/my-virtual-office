@@ -394,7 +394,8 @@ class Sources:
                 helper_status = "running" if is_open else "completed"
             self.emit("helper.task", agent, provider=provider, taskId=task_id, taskKey=task.get("taskKey"),
                       role=role, status=helper_status, title=task.get("title"), tool=task.get("lastToolName"),
-                      progress=task.get("progressSummary") or task.get("lastActivity"),
+                      progress=(f"{helper_status} · {int(task.get('toolUseCount') or 0)} tool calls"
+                                if task.get("toolUseCount") is not None else helper_status),
                       result=task.get("terminalSummary") or task.get("result"),
                       toolUseCount=task.get("toolUseCount"), model=task.get("model"), at=at)
         elif runtime == "cron":
