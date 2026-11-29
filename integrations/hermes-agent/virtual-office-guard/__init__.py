@@ -25,6 +25,8 @@ def _refresh_children():
     path = _state_path()
     try:
         raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(raw, dict):
+            return False
         now = time.time()
         valid = {
             str(key): dict(value)
@@ -135,12 +137,12 @@ def register(ctx):
         # Hermes serializes this observer on the parent thread and supplies the parent session,
         # not child_session_id. The single-child policy makes this mapping unambiguous.
         parent = str(parent_session_id or "")
-        if parent:
+        child_id = str(kwargs.get("child_subagent_id") or "")
+        if parent or child_id:
             _refresh_children()
             with _LOCK:
-                child_id = str(kwargs.get("child_subagent_id") or "")
                 for sid, child in list(_CHILDREN.items()):
-                    if child.get("parent_session_id") == parent or (child_id and child.get("child_id") == child_id):
+                    if (parent and child.get("parent_session_id") == parent) or (child_id and child.get("child_id") == child_id):
                         _CHILDREN.pop(sid, None)
             _save_children()
 
