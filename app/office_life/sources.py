@@ -66,7 +66,7 @@ PROVIDER_ALIASES = {"claude": "claude-code", "claude_code": "claude-code", "clau
 LAYER_KINDS = frozenset({"provider.status", "provider.disconnected", "run.start", "run.end", "approval.requested",
                          "approval.resolved", "question.requested", "question.resolved", "tool.start", "tool.update",
                          "agent.activity",
-                         "agent.need", "agent.helpers", "session.task"})
+                         "agent.need", "agent.helpers", "agent.helper.task", "session.task"})
 LAYER_FIELDS = ("type", "kind", "connectionId", "agentKey", "sessionKey", "runId", "approvalId", "questionId", "approved",
                 "decision", "status", "state", "expiresAt", "active", "children", "change", "taskId", "needId", "need",
                 "outcome", "name", "toolId", "outside")
@@ -302,8 +302,9 @@ class Sources:
             data["sources"] = {str(k): str(v or "") for k, v in list(event["sources"].items())[:64]}
         task = event.get("task")
         if isinstance(task, dict):
-            data["task"] = {name: task.get(name) for name in ("id", "taskId", "status", "runtime", "kind",
-                                                              "sourceId", "runId") if name in task}
+            data["task"] = {name: task.get(name) for name in ("id", "taskId", "taskKey", "roleId", "status", "runtime", "kind",
+                                                              "sourceId", "runId", "title", "lastToolName", "progressSummary",
+                                                              "lastActivity", "terminalSummary", "toolUseCount", "model") if name in task}
         self._put(self._hub_event, str(cid), str(native), str(session), kind, data, run, self.now_ms())
 
     def _hub_event(self, cid, native, session, kind, data, run, at):
@@ -385,6 +386,17 @@ class Sources:
             (bucket.add if is_open else bucket.discard)(task_id)
             if changed:
                 self._intern_changed(agent)
+            role = str(task.get("roleId") or "unmapped").lower()
+            if role not in ("reviewer", "researcher", "builder_executor", "unmapped"):
+                role = "unmapped"
+            helper_status = "cancelled" if removed else status
+            if helper_status not in ("queued", "running", "completed", "failed", "cancelled", "timed_out"):
+                helper_status = "running" if is_open else "completed"
+            self.emit("helper.task", agent, provider=provider, taskId=task_id, taskKey=task.get("taskKey"),
+                      role=role, status=helper_status, title=task.get("title"), tool=task.get("lastToolName"),
+                      progress=task.get("progressSummary") or task.get("lastActivity"),
+                      result=task.get("terminalSummary") or task.get("result"),
+                      toolUseCount=task.get("toolUseCount"), model=task.get("model"), at=at)
         elif runtime == "cron":
             # The job id when known: the cron subscription names the same run by it, so both
             # signals share one ref (one alarm, one done).
@@ -829,7 +841,7 @@ class Sources:
                     self._handoff(agent, self.status_key(other), HANDOFF_TOOLS[name], run or None, provider, at)
         elif kind == "agent.helpers":
             self._set_helpers(agent, "layer-children", int(data.get("children") or 0))
-        elif kind == "session.task":
+        elif kind in ("session.task", "agent.helper.task"):
             task = dict(data.get("task") or {})
             change = str(data.get("change") or "").lower()
             self._task(agent, provider, {"taskId": data.get("taskId") or task.get("id"), "task": task,
