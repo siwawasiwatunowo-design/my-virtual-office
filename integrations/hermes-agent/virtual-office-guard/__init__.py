@@ -1,7 +1,9 @@
 """Hermes runtime guardrails for the My Virtual Office four-role workflow."""
 from __future__ import annotations
+import os
 import re
 import threading
+from pathlib import Path
 
 ROLE_MARKER = re.compile(r"\[\[HERMES_ROLE:(reviewer|researcher|builder_executor)\]\]")
 TASK_MARKER = re.compile(r"\[\[HERMES_TASK:(\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*-\d{3})\]\]", re.IGNORECASE)
@@ -38,6 +40,26 @@ def _spawn_goal(args):
     return None
 
 
+def _within_allowed_root(tool_name, args, kwargs):
+    roots = [Path(item).expanduser().resolve() for item in os.environ.get("HERMES_VO_ALLOWED_ROOTS", "").split(os.pathsep) if item.strip()]
+    if not roots or tool_name not in {"read_file", "search_files"}:
+        return True
+    args = args if isinstance(args, dict) else {}
+    base = Path(str(kwargs.get("cwd") or os.getcwd())).expanduser()
+    candidates = [args.get(key) for key in ("path", "file_path", "filepath", "directory", "root", "workspace") if args.get(key)]
+    if not candidates:
+        return False
+    for raw in candidates:
+        try:
+            path = Path(str(raw)).expanduser()
+            path = (base / path).resolve() if not path.is_absolute() else path.resolve()
+            if not any(path == root or root in path.parents for root in roots):
+                return False
+        except (OSError, RuntimeError, ValueError):
+            return False
+    return True
+
+
 def register(ctx):
     def on_subagent_start(child_session_id=None, child_goal=None, child_subagent_id=None, **kwargs):
         role, task_id = _markers(child_goal)
@@ -67,6 +89,7 @@ def register(ctx):
         name, sid = str(tool_name or ""), str(session_id or kwargs.get("task_id") or "")
         with _LOCK:
             child = dict(_CHILDREN.get(sid, {}))
+            active_child = any(row.get("parent_session_id") == sid for row in _CHILDREN.values())
         if child:
             role = child.get("role", "unmapped")
             if name == "delegate_task":
@@ -75,8 +98,12 @@ def register(ctx):
                 return {"action": "block", "message": "Unmapped child blocked: a valid role marker is required."}
             if role == "builder_executor" and name not in READ_ONLY_TOOLS:
                 return {"action": "block", "message": f"Raka is READ_ONLY. Tool '{name or 'unknown'}' is not approved."}
+            if role == "builder_executor" and not _within_allowed_root(name, args, kwargs):
+                return {"action": "block", "message": "Raka may only read paths inside HERMES_VO_ALLOWED_ROOTS."}
             return None
         if name == "delegate_task":
+            if active_child:
+                return {"action": "block", "message": "Single-child policy: wait for the current child to finish before delegating again."}
             error = _spawn_goal(args)
             if error:
                 return {"action": "block", "message": error}
