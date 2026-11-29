@@ -201,6 +201,16 @@
         rows.sort(function (a, b) { return String(a.taskId || '').localeCompare(String(b.taskId || '')); });
         return rows[index] || null;
     }
+    // A mapped specialist is already represented by its permanent team character; do not
+    // spawn a second, temporary intern for that same active child task.
+    function representedTeamCount(parent) {
+        if (parent !== teamParentKey) return 0;
+        var seen = {};
+        (helperTasks[parent] || []).forEach(function (task) {
+            if (task && teamRole(task.role) && (task.status === 'queued' || task.status === 'running')) seen[task.role] = 1;
+        });
+        return Object.keys(seen).length;
+    }
     function roleColor(role) { return ROLE_COLORS[role] || ROLE_COLORS.unmapped; }
     function arrive(parent, index, sp) {
         var h = H();
@@ -275,10 +285,12 @@
         var keys = Object.keys(internCount).filter(function (k) { return internCount[k] > 0 && agentOf(k); });
         var out = {}, left = maxShown, level = 0, more = true;
         keys.forEach(function (k) { out[k] = 0; });
+        var counts = {};
+        keys.forEach(function (k) { counts[k] = Math.max(0, internCount[k] - representedTeamCount(k)); });
         while (left > 0 && more) {
             more = false; level++;
             for (var i = 0; i < keys.length && left > 0; i++) {
-                if (internCount[keys[i]] >= level) { out[keys[i]]++; left--; more = true; }
+                if (counts[keys[i]] >= level) { out[keys[i]]++; left--; more = true; }
             }
         }
         return out;
@@ -821,10 +833,10 @@
         // subagent / background sessions). Each has its own intern; past the office cap: "30 helpers · 24 shown".
         if (on('interns')) {
             Object.keys(internCount).forEach(function (parent) {
-                var a = agentOf(parent), n = internCount[parent] || 0, shown = internShare[parent];
+                var a = agentOf(parent), n = internCount[parent] || 0, shown = internShare[parent] || 0;
                 if (!a || n <= 0 || !a._ctl || !a._ctl.tag) return;
-                var tag = a._ctl.tag;
-                var text = shown != null && shown < n ? life.t('helpersShown', { n: n, shown: shown })
+                var tag = a._ctl.tag, visible = shown + representedTeamCount(parent);
+                var text = visible < n ? life.t('helpersShown', { n: n, shown: visible })
                     : n === 1 ? life.t('helpersOne') : life.t('helpersMany', { n: n });
                 var r = sp.label(ctx, text, tag.x - 4, tag.y + tag.h / 2,
                     { kind: 'neutral', anchor: 'center', align: 'right' });
