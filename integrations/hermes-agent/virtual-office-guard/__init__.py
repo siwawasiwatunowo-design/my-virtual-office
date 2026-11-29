@@ -68,13 +68,16 @@ def _within_allowed_root(tool_name, args, kwargs):
 def register(ctx):
     def on_subagent_start(child_session_id=None, child_goal=None, child_subagent_id=None, **kwargs):
         role, task_id = _markers(child_goal)
-        if child_session_id:
+        if child_session_id or child_subagent_id:
+            row = {
+                "role": role or "unmapped", "task_id": task_id or "unlinked",
+                "child_id": str(child_subagent_id or ""),
+                "parent_session_id": str(kwargs.get("parent_session_id") or ""),
+            }
             with _LOCK:
-                _CHILDREN[str(child_session_id)] = {
-                    "role": role or "unmapped", "task_id": task_id or "unlinked",
-                    "child_id": str(child_subagent_id or ""),
-                    "parent_session_id": str(kwargs.get("parent_session_id") or ""),
-                }
+                for key in (child_session_id, child_subagent_id):
+                    if key:
+                        _CHILDREN[str(key)] = row
 
     def on_subagent_stop(parent_session_id=None, **kwargs):
         # Hermes serializes this observer on the parent thread and supplies the parent session,
@@ -92,9 +95,11 @@ def register(ctx):
                 _CHILDREN.pop(str(session_id), None)
 
     def on_pre_tool_call(tool_name=None, args=None, session_id=None, **kwargs):
-        name, sid = str(tool_name or ""), str(session_id or kwargs.get("task_id") or "")
+        name = str(tool_name or "")
+        sid = str(session_id or "")
+        task_id = str(kwargs.get("task_id") or "")
         with _LOCK:
-            child = dict(_CHILDREN.get(sid, {}))
+            child = dict(_CHILDREN.get(sid) or _CHILDREN.get(task_id) or {})
             active_child = any(row.get("parent_session_id") == sid for row in _CHILDREN.values())
         if child:
             role = child.get("role", "unmapped")
