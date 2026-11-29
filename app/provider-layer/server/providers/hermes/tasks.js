@@ -9,13 +9,30 @@ const SETTLE_MS = 400;
 const KEEP = 100;           // finished children remembered per connection
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const STATUS = { queued: 'queued', running: 'running', completed: 'completed', failed: 'failed', error: 'failed', timeout: 'timed_out', interrupted: 'cancelled' };
+// Explicit role tags in delegate_task goals are the bridge between Hermes' real child runs and the office roster.
+// Syntax: [role:reviewer], [role:researcher], [role:builder]. Untagged children remain unassigned; never guess from text.
+export const TEAM_ROLES = Object.freeze({
+  lead: { key: 'sandi', name: 'Sandi', label: 'Lead Agent' },
+  reviewer: { key: 'susi', name: 'Susi', label: 'Reviewer' },
+  researcher: { key: 'arka', name: 'Arka', label: 'Researcher' },
+  builder: { key: 'raka', name: 'Raka', label: 'Builder Executor' },
+});
+export function teamRoleOf(goal) {
+  const match = /^\\s*\\[role:(reviewer|researcher|builder)\\]\\s*/i.exec(String(goal || ''));
+  if (!match) return null;
+  const role = TEAM_ROLES[match[1].toLowerCase()];
+  return { ...role, roleKey: match[1].toLowerCase(), title: String(goal).slice(match[0].length, 300) };
+}
 const iso = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v < 1e11 ? v * 1000 : v) : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined);
 
 /** A Hermes subagent (an event's payload — `type` its event —, or a subagent.list row) as a task of the side panel. */
 export function taskOf(c, prev = {}, type = '') {
   const status = STATUS[String(c.status || '')] || prev.status || 'running';
   const tail = Array.isArray(c.output_tail) ? c.output_tail.slice(-1)[0] : null;
-  const t = { ...prev, id: String(c.subagent_id || prev.id), status, title: String(c.goal || prev.title || 'Subagent').slice(0, 300), runtime: 'subagent', kind: 'subagent' };
+  const taggedRole = teamRoleOf(c.goal || prev.title);
+  const t = { ...prev, id: String(c.subagent_id || prev.id), status,
+    title: taggedRole ? taggedRole.title : String(c.goal || prev.title || 'Subagent').slice(0, 300), runtime: 'subagent', kind: 'subagent',
+    ...(taggedRole ? { agentKey: taggedRole.key, agentName: taggedRole.name, agentRole: taggedRole.label, roleKey: taggedRole.roleKey } : {}) };
   if (typeof c.model === 'string' && c.model) t.model = c.model.slice(0, 120);
   const tool = c.tool_name || c.last_tool || (tail && tail.tool);
   if (tool) t.lastToolName = String(tool).slice(0, 80);
