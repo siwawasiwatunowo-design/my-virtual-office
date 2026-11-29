@@ -31,6 +31,12 @@ class GuardTests(unittest.TestCase):
         self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": "unmarked"}, session_id="parent")["action"])
         self.assertIsNone(self.pre(tool_name="delegate_task", args={"goal": self.goal()}, session_id="parent"))
 
+    def test_child_policy_uses_subagent_id_when_session_id_is_unavailable(self):
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id=None,
+                                         child_subagent_id="sa-opaque", child_goal=self.goal())
+        blocked = self.pre(tool_name="terminal", args={}, task_id="sa-opaque")
+        self.assertEqual("block", blocked["action"])
+
     def test_raka_is_read_only_and_cannot_delegate(self):
         self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
                                          child_subagent_id="sa-1", child_goal=self.goal())
