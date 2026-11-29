@@ -3,5 +3,6 @@ version: "1.0.0"
 description: "Enforces single-child delegation, explicit role/task markers, and Raka READ_ONLY tool access for My Virtual Office."
 provides_hooks:
   - pre_tool_call
+  - pre_llm_call
   - subagent_start
   - subagent_stop
