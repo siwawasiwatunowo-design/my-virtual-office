@@ -38,11 +38,22 @@ class GuardTests(unittest.TestCase):
         self.assertEqual("block", blocked["action"])
 
     def test_raka_is_read_only_and_cannot_delegate(self):
-        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
-                                         child_subagent_id="sa-1", child_goal=self.goal())
-        self.assertIsNone(self.pre(tool_name="read_file", args={"path": "x"}, session_id="child"))
-        for tool in ("write_file", "patch", "terminal", "git_commit", "delegate_task", "unknown_tool"):
-            self.assertEqual("block", self.pre(tool_name=tool, args={}, session_id="child")["action"], tool)
+        import os
+        import tempfile
+        old = os.environ.get("HERMES_VO_ALLOWED_ROOTS")
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                os.environ["HERMES_VO_ALLOWED_ROOTS"] = root
+                self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
+                                                 child_subagent_id="sa-1", child_goal=self.goal())
+                self.assertIsNone(self.pre(tool_name="read_file", args={"path": str(Path(root) / "x")}, session_id="child", cwd=root))
+                for tool in ("write_file", "patch", "terminal", "git_commit", "delegate_task", "unknown_tool"):
+                    self.assertEqual("block", self.pre(tool_name=tool, args={}, session_id="child")["action"], tool)
+        finally:
+            if old is None:
+                os.environ.pop("HERMES_VO_ALLOWED_ROOTS", None)
+            else:
+                os.environ["HERMES_VO_ALLOWED_ROOTS"] = old
 
     def test_susi_and_arka_keep_parent_tool_access_but_no_nested_delegation(self):
         for role in ("reviewer", "researcher"):
@@ -58,11 +69,14 @@ class GuardTests(unittest.TestCase):
         self.ctx.hooks["subagent_stop"](parent_session_id="parent", child_status="completed")
         self.assertIsNone(self.pre(tool_name="delegate_task", args={"goal": self.goal("researcher")}, session_id="parent"))
 
-    def test_optional_workspace_roots_restrict_rakas_file_reads(self):
+    def test_workspace_roots_are_required_and_restrict_rakas_file_reads(self):
         import os
         import tempfile
         old = os.environ.get("HERMES_VO_ALLOWED_ROOTS")
         try:
+            os.environ.pop("HERMES_VO_ALLOWED_ROOTS", None)
+            self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child-no-root", child_goal=self.goal())
+            self.assertEqual("block", self.pre(tool_name="read_file", args={"path": "/tmp/file"}, session_id="child-no-root")["action"])
             with tempfile.TemporaryDirectory() as allowed, tempfile.TemporaryDirectory() as denied:
                 os.environ["HERMES_VO_ALLOWED_ROOTS"] = allowed
                 self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
