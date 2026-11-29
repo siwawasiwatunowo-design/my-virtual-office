@@ -744,8 +744,9 @@ class Sources:
                 data["sources"] = {str(k): str(v or "") for k, v in list(event["sources"].items())[:200]}
             task = event.get("task")
             if isinstance(task, dict):
-                data["task"] = {name: task.get(name) for name in ("id", "taskId", "status", "runtime", "kind",
-                                                                  "sourceId", "runId") if name in task}
+                data["task"] = {name: task.get(name) for name in ("id", "taskId", "taskKey", "roleId", "status", "runtime", "kind",
+                                                                  "sourceId", "runId", "title", "lastToolName", "progressSummary",
+                                                                  "lastActivity", "terminalSummary", "toolUseCount", "model") if name in task}
             call = f"{event.get('runId')}:{event.get('toolId')}"
             if kind == "tool.update":
                 # (a wrapped tool's arguments may come after its start: OpenClaw's deferred tools via tool_call)
