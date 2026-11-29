@@ -41,8 +41,13 @@ def _spawn_goal(args):
 
 
 def _within_allowed_root(tool_name, args, kwargs):
-    roots = [Path(item).expanduser().resolve() for item in os.environ.get("HERMES_VO_ALLOWED_ROOTS", "").split(os.pathsep) if item.strip()]
-    if not roots or tool_name not in {"read_file", "search_files"}:
+    if tool_name not in {"read_file", "search_files"}:
+        return True
+    try:
+        roots = [Path(item).expanduser().resolve() for item in os.environ.get("HERMES_VO_ALLOWED_ROOTS", "").split(os.pathsep) if item.strip()]
+    except (OSError, RuntimeError, ValueError):
+        return False
+    if not roots:
         return True
     args = args if isinstance(args, dict) else {}
     base = Path(str(kwargs.get("cwd") or os.getcwd())).expanduser()
@@ -68,6 +73,7 @@ def register(ctx):
                 _CHILDREN[str(child_session_id)] = {
                     "role": role or "unmapped", "task_id": task_id or "unlinked",
                     "child_id": str(child_subagent_id or ""),
+                    "parent_session_id": str(kwargs.get("parent_session_id") or ""),
                 }
 
     def on_subagent_stop(parent_session_id=None, **kwargs):
