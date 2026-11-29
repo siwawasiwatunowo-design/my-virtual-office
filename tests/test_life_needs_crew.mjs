@@ -109,8 +109,8 @@ function world(opts = {}) {
     const W = world({ agents: ['sandi'], freeDesks: [
         { x: 300, y: 200 }, { x: 400, y: 200 }, { x: 500, y: 200 }
     ] });
-    W.agents.sandi.key = 'sandi';
-    W.agents.sandi.provider = { kind: 'hermes' };
+    W.agents.sandi.statusKey = 'sandi';
+    W.agents.sandi.providerKind = 'hermes';
     W.team.onState({ open: { helperTasks: { sandi: [] } } });
     assert.equal(JSON.stringify(W.team._debug().map(m => m.role)), JSON.stringify(['reviewer', 'researcher', 'builder_executor']));
     assert.equal(W.extras.length, 3, 'three persistent specialists are created without active tasks');
