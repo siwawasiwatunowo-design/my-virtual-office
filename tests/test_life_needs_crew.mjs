@@ -116,18 +116,25 @@ function world(opts = {}) {
     assert.equal(W.extras.length, 3, 'three persistent specialists are created without active tasks');
     assert.ok(W.team._debug().every(m => m.status === 'Idle'));
 
-    W.team.onEvent({ type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
+    const runningTask = { type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
         role: 'researcher', status: 'running', title: 'Research API routes',
-        tool: 'web_search', progress: '2 tool calls' });
+        tool: 'web_search', progress: '2 tool calls' };
+    W.team.onEvent(runningTask);
+    W.crew.onEvent(runningTask);
+    W.ev('interns.set', 'sandi', { count: 1 });
+    assert.equal(W.dbg().interns.length, 0, 'the permanent Arka character replaces the duplicate temporary intern');
     let roster = W.team._debug();
     assert.equal(roster.find(m => m.role === 'researcher').name, 'Arka');
     assert.equal(roster.find(m => m.role === 'researcher').status, 'Working');
     assert.equal(roster.find(m => m.role === 'researcher').task, 'Research API routes');
     assert.equal(W.extras.length, 3, 'a task activates the permanent specialist instead of creating another character');
 
-    W.team.onEvent({ type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
+    W.ev('interns.set', 'sandi', { count: 0 });
+    const completedTask = { type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
         role: 'researcher', status: 'completed', title: 'Research API routes',
-        tool: 'web_search', progress: 'completed', result: 'Route registration confirmed' });
+        tool: 'web_search', progress: 'completed', result: 'Route registration confirmed' };
+    W.team.onEvent(completedTask);
+    W.crew.onEvent(completedTask);
     assert.equal(W.team._debug().find(m => m.role === 'researcher').status, 'Idle',
         'completed task returns the same specialist to idle');
     const arka = W.extras.find(ch => ch.id === 'life-hermes-team-researcher');
