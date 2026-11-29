@@ -112,7 +112,7 @@ function world(opts = {}) {
     W.agents.sandi.key = 'sandi';
     W.agents.sandi.provider = { kind: 'hermes' };
     W.team.onState({ open: { helperTasks: { sandi: [] } } });
-    assert.deepEqual(W.team._debug().map(m => m.role), ['reviewer', 'researcher', 'builder_executor']);
+    assert.equal(JSON.stringify(W.team._debug().map(m => m.role)), JSON.stringify(['reviewer', 'researcher', 'builder_executor']));
     assert.equal(W.extras.length, 3, 'three persistent specialists are created without active tasks');
     assert.ok(W.team._debug().every(m => m.status === 'Idle'));
 
@@ -133,8 +133,8 @@ function world(opts = {}) {
     const arka = W.extras.find(ch => ch.id === 'life-hermes-team-researcher');
     assert.ok(arka);
     assert.equal(W.team.click(arka.x, arka.y - 22, false), true);
-    assert.deepEqual(W.calls.filter(c => c[0] === 'openChat').pop(),
-        ['openChat', 'sandi', { panel: 'tasks' }]);
+    assert.equal(JSON.stringify(W.calls.filter(c => c[0] === 'openChat').pop()),
+        JSON.stringify(['openChat', 'sandi', { panel: 'tasks' }]));
     W.team.reset();
     assert.equal(W.extras.length, 0, 'reset removes the visual-only teammates cleanly');
     pass('Hermes roster: Susi, Arka and Raka persist while idle; role tasks activate the matching teammate and return it to idle');
