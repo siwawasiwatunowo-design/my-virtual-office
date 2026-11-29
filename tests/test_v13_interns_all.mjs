@@ -87,6 +87,7 @@ function world(opts = {}) {
     W.tick = (ms = 100) => { for (let t = 0; t < ms; t += 100) { W.clock += 100; director.update(); feats.crew.update(W.clock); } };
     W.arriveAll = () => W.extras.forEach(a => { if (a._walk && a._walk.st === 'walking') { a.x = a._walk.x; a.y = a._walk.y; a._walk.st = 'arrived'; } });
     W.set = (agent, count) => feats.crew.onEvent({ type: 'interns.set', agent, count, at: W.clock });
+    W.onEvent = event => feats.crew.onEvent(event);
     W.chip = () => { W.labels = []; feats.crew.drawScreen({}); return W.labels.filter(l => /^helpers/.test(l)); };
     return W;
 }
@@ -110,6 +111,20 @@ function checkSpots(W, label) {
     }
     d.interns = list;
     return d;
+}
+
+// A real Hermes helper event gives the 2D worker its role, task and current tool.
+{
+    const W = world();
+    W.set('alpha', 1);
+    W.onEvent({ type: 'helper.task', agent: 'alpha', taskId: 'child-1', role: 'researcher',
+        status: 'running', title: 'Research the current provider', tool: 'web_search', progress: 'Checking primary sources' });
+    W.tick(100); W.arriveAll(); W.tick(200);
+    const worker = W.dbg().interns[0];
+    assert.equal(worker.roleId, 'researcher');
+    assert.equal(worker.taskTitle, 'Research the current provider');
+    assert.equal(worker.tool, 'web_search');
+    pass('2D helper is mapped to Arka from real role/task telemetry');
 }
 
 // 1, 5, 12 and 30 helpers on one agent.

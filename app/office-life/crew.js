@@ -44,6 +44,8 @@
     var STAND_GAP = 24;  // px between two interns' spots (a body is ~16 px wide)
     var SEAT_CLEAR = 30; // px kept clear round every agent's seat and every free desk
     var INTERN_COLORS = ['#26a69a', '#5c6bc0', '#ef6c00', '#8d6e63', '#7cb342', '#ec407a', '#00838f', '#6d4c41'];
+    var ROLE_COLORS = { reviewer: '#5c6bc0', researcher: '#26a69a', builder_executor: '#ef6c00', unmapped: '#90a4ae' };
+    var ROLE_NAMES = { reviewer: 'Susi · Reviewer', researcher: 'Arka · Researcher', builder_executor: 'Raka · Builder', unmapped: 'Unmapped helper' };
     var FADE_MS = 400;
     var WALK_MAX_MS = 45000;
     var WAVE_MS = 900;
@@ -55,6 +57,7 @@
     var FOLDER_MS = 4000;
 
     var internCount = {};  // parent key -> count from the server
+    var helperTasks = {};  // parent key -> latest persisted Hermes child task metadata
     var internsKnown = {}; // parent key -> helpers already running at page load (seated, no walk-in)
     var internShare = {};  // parent key -> intern characters it may show (the fair share under the cap)
     var maxShown = MAX_SHOWN;
@@ -183,6 +186,12 @@
         return f ? { x: f.x, y: f.y, sit: false, kind: 'front' } : null;
     }
 
+    function helperTaskFor(parent, index) {
+        var rows = (helperTasks[parent] || []).filter(function (t) { return t && (t.status === 'queued' || t.status === 'running'); });
+        rows.sort(function (a, b) { return String(a.taskId || '').localeCompare(String(b.taskId || '')); });
+        return rows[index] || null;
+    }
+    function roleColor(role) { return ROLE_COLORS[role] || ROLE_COLORS.unmapped; }
     function arrive(parent, index, sp) {
         var h = H();
         sp = sp || h.spots();
@@ -193,9 +202,12 @@
         // Already running when the page loaded (state snapshot): at the desk at once (N4).
         var calm = life.atDesk() || index < (internsKnown[parent] || 0);
         var start = calm ? seat : front;
+        var task = helperTaskFor(parent, index);
+        var roleId = task ? task.role : 'unmapped';
         var ch = h.makeCharacter({ id: id, seed: parent + ':' + index, x: start.x, y: start.y,
-            color: INTERN_COLORS[hash(parent + ':' + index) % INTERN_COLORS.length], decorate: decorateIntern, alpha: 0 });
-        var it = { id: id, parent: parent, index: index, ch: ch, seat: seat, phase: 'walking', walkStart: now() };
+            color: task ? roleColor(roleId) : INTERN_COLORS[hash(parent + ':' + index) % INTERN_COLORS.length], decorate: decorateIntern, alpha: 0 });
+        var it = { id: id, parent: parent, index: index, ch: ch, seat: seat, phase: 'walking', walkStart: now(),
+            roleId: roleId, task: task };
         ch._lifeIntern = it;
         h.addExtra(ch);
         startFade(it, 0, 1);
@@ -270,6 +282,12 @@
             if (it.phase === 'waving' || it.phase === 'leaving' || it.phase === 'fading') return;
             if (it.index >= (internShare[it.parent] || 0) || !agentOf(it.parent)) leave(it);
         });
+        interns.forEach(function (it) {
+            var task = helperTaskFor(it.parent, it.index);
+            it.task = task;
+            it.roleId = task ? task.role : 'unmapped';
+            if (task && it.ch) it.ch.color = roleColor(it.roleId);
+        });
         var sp = null;
         Object.keys(internShare).forEach(function (parent) {
             var want = internShare[parent], have = {};
@@ -305,7 +323,8 @@
     }
     // Lanyard and an ID badge on the chest (local character coordinates).
     function decorateIntern(ctx, ch) {
-        ctx.fillStyle = '#1e88e5';
+        var role = ch && ch._lifeIntern ? ch._lifeIntern.roleId : 'unmapped';
+        ctx.fillStyle = roleColor(role);
         ctx.fillRect(-5, -20, 1, 6); ctx.fillRect(4, -20, 1, 6);
         ctx.fillRect(-4, -14, 1, 2); ctx.fillRect(3, -14, 1, 2);
         ctx.fillStyle = '#263238'; ctx.fillRect(-4, -13, 8, 6);
@@ -610,7 +629,14 @@
         return false;
     }
     function hitLabel(hit) {
-        if (hit.kind === 'intern') return life.t('helperFor', { name: nameOf(hit.it.parent) });
+        if (hit.kind === 'intern') {
+            var it = hit.it, task = it.task || helperTaskFor(it.parent, it.index);
+            var role = ROLE_NAMES[it.roleId] || ROLE_NAMES.unmapped;
+            var title = task && task.title ? life.clip(task.title, 64) : life.t('helperFor', { name: nameOf(it.parent) });
+            var tool = task && task.tool ? ' · ' + life.clip(task.tool, 32) : '';
+            var progress = task && task.progress ? ' · ' + life.clip(task.progress, 80) : '';
+            return life.clip(role + ' — ' + title + tool + progress, 180);
+        }
         if (hit.kind === 'courier') return life.t('messageFrom', { channel: hit.c.chan.label });
         if (hit.kind === 'envelope') return life.t('messageFrom', { channel: hit.e.chan.label });
         if (hit.kind === 'clock') return hit.clock.name ? life.t('scheduledJob', { label: life.clip(hit.clock.name, 32) }) : life.t('scheduledJobPlain');
@@ -698,13 +724,29 @@
         if (!ev || !ev.type) return;
         switch (ev.type) {
             case 'interns.set': setInterns(ev.agent, ev.count); break;
+            case 'helper.task': onHelperTask(ev); break;
             case 'handoff': onHandoff(ev); break;
             case 'visitor': onVisitor(ev); break;
             case 'cron.fire': onCronFire(ev); break;
             case 'cron.done': onCronDone(ev); break;
         }
     }
+    function onHelperTask(ev) {
+        var parent = String(ev.agent || ''), taskId = String(ev.taskId || '');
+        if (!parent || !taskId) return;
+        var rows = helperTasks[parent] || (helperTasks[parent] = []);
+        var index = rows.findIndex(function (t) { return String(t.taskId || '') === taskId; });
+        var task = { taskId: taskId, role: ROLE_COLORS[ev.role] ? ev.role : 'unmapped', status: ev.status,
+            title: ev.title || '', tool: ev.tool || '', progress: ev.progress || '', result: ev.result || '',
+            toolUseCount: Number(ev.toolUseCount) || 0, model: ev.model || '' };
+        if (index >= 0) rows[index] = task; else rows.push(task);
+        if (rows.length > 20) rows.splice(0, rows.length - 20);
+        syncInterns();
+    }
     function syncState(snap) {
+        var restored = (snap && snap.open && snap.open.helperTasks && typeof snap.open.helperTasks === 'object') ? snap.open.helperTasks : {};
+        helperTasks = {};
+        Object.keys(restored).forEach(function (k) { helperTasks[k] = Array.isArray(restored[k]) ? restored[k].slice(-20) : []; });
         var map = (snap && snap.open && snap.open.interns && typeof snap.open.interns === 'object') ? snap.open.interns : {};
         Object.keys(internCount).forEach(function (k) { if (!map[k]) delete internCount[k]; });
         Object.keys(map).forEach(function (k) { var n = Math.floor(Number(map[k]) || 0); if (n > 0) internCount[k] = n; });
@@ -795,7 +837,8 @@
         // Tests / debugging.
         _debug: function () {
             return { internCount: Object.assign({}, internCount), internShare: Object.assign({}, internShare), maxShown: maxShown,
-                interns: interns.map(function (it) { return { parent: it.parent, index: it.index, phase: it.phase, seat: it.seat && it.seat.kind, x: Math.round(it.ch.x), y: Math.round(it.ch.y),
+                interns: interns.map(function (it) { return { parent: it.parent, index: it.index, phase: it.phase, seat: it.seat && it.seat.kind, roleId: it.roleId,
+                    taskTitle: it.task && it.task.title || '', tool: it.task && it.task.tool || '', x: Math.round(it.ch.x), y: Math.round(it.ch.y),
                     sx: it.seat && it.seat.x, sy: it.seat && it.seat.y }; }),
                 couriers: couriers.map(function (c) { return { agent: c.agent, channel: c.chan.id, phase: c.phase }; }),
                 envelopes: envelopes.map(function (e) { return { agent: e.agent, channel: e.chan.id, count: e.count }; }),

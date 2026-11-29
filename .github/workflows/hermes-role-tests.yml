@@ -1,0 +1,42 @@
+name: Hermes P0/P1 integration tests
+# Includes durable completed-result replay coverage.
+
+on:
+  pull_request:
+    paths:
+      - "app/provider-layer/server/providers/hermes/**"
+      - "app/provider-layer/server/providers/bus.js"
+      - "app/office_life/**"
+      - "app/office-life/crew.js"
+      - "app/office-life/life.js"
+      - "integrations/hermes-agent/virtual-office-guard/**"
+      - "tests/test_hermes_role_*.py"
+      - "tests/test_hermes_*.mjs"
+      - "tests/test_v13_interns_all.mjs"
+      - ".github/workflows/hermes-role-tests.yml"
+  push:
+    branches: [main, feat/hermes-p0-p1-real-role-office]
+  workflow_dispatch:
+
+jobs:
+  hermes-role-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+      - name: Install pytest
+        run: python -m pip install pytest
+      - name: Test Hermes guard and Office Life persistence
+        run: python -m pytest -q tests/test_hermes_role_guard.py tests/test_hermes_helper_persistence.py
+      - name: Test role marker parsing
+        run: node tests/test_hermes_role_markers.mjs
+      - name: Test 2D helper mapping
+        run: node tests/test_v13_interns_all.mjs
