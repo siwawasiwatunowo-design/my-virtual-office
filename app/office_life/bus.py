@@ -66,6 +66,7 @@ class LifeBus(provider_hub.ChatHub):
         if journal is None:
             return
         try:
+            restored = collections.OrderedDict()
             days = list(reversed(journal.days()[:14]))
             for day_row in days:
                 cursor = 0
@@ -75,13 +76,20 @@ class LifeBus(provider_hub.ChatHub):
                         ev = events.from_journal_row(row)
                         if not ev or not ev.get("agent") or not ev.get("taskId"):
                             continue
-                        self._helper_tasks[(ev["agent"], ev["taskId"])] = ev
-                        self._helper_tasks.move_to_end((ev["agent"], ev["taskId"]))
+                        slot = (ev["agent"], ev["taskId"])
+                        restored[slot] = ev
+                        restored.move_to_end(slot)
                     if next_cursor is None:
                         break
                     cursor = next_cursor
-            while len(self._helper_tasks) > 500:
-                self._helper_tasks.popitem(last=False)
+            with self._lock:
+                for slot, ev in restored.items():
+                    current = self._helper_tasks.get(slot)
+                    if current is None or int(ev.get("at") or 0) >= int(current.get("at") or 0):
+                        self._helper_tasks[slot] = ev
+                        self._helper_tasks.move_to_end(slot)
+                while len(self._helper_tasks) > 500:
+                    self._helper_tasks.popitem(last=False)
         except Exception:
             # A damaged or unavailable journal must not prevent the office from starting.
             return
@@ -314,12 +322,12 @@ class LifeBus(provider_hub.ChatHub):
                               "matches": [copy.deepcopy(tour["matches"][k]) for k in sorted(tour["matches"])],
                               "cheers": [{"match": m, "agent": a, "count": n}
                                          for (m, a), n in sorted(tour["cheers"].items())]}
-        helper_tasks = {}
-        for (agent, _task_id), task in self._helper_tasks.items():
-            if shown(agent):
-                helper_tasks.setdefault(agent, []).append(dict(task))
-        for agent in helper_tasks:
-            helper_tasks[agent] = helper_tasks[agent][-20:]
+            helper_tasks = {}
+            for (agent, _task_id), task in self._helper_tasks.items():
+                if shown(agent):
+                    helper_tasks.setdefault(agent, []).append(dict(task))
+            for agent in helper_tasks:
+                helper_tasks[agent] = helper_tasks[agent][-20:]
         out = {"needs": needs, "interns": interns, "moods": moods, "helperTasks": helper_tasks}
         if standup:
             out["standup"] = standup
