@@ -24,6 +24,8 @@ STANDUP_STATUS = frozenset({"open", "done", "skipped"})
 GAMES = frozenset({"pong", "darts"})
 TOURNAMENT_STATUS = frozenset({"done", "called_off"})
 TOOL_KINDS = ("terminal", "editor", "browser", "search", "message", "other")
+HELPER_ROLES = frozenset({"reviewer", "researcher", "builder_executor", "unmapped"})
+HELPER_STATUSES = frozenset({"queued", "running", "completed", "failed", "cancelled", "timed_out"})
 
 # Outside channels that bring a visitor (design 1.3). Anything else is not a visitor.
 EXTERNAL_CHANNELS = {
@@ -124,6 +126,9 @@ TYPES = {
     "needs.open": {"need": _enum(NEEDS), "count": _int(0, 99), "cardId": _str(REF_MAX), "expiresAt": _int()},
     "needs.close": {"outcome": _enum(NEED_OUTCOMES), "need": _enum(NEEDS)},
     "interns.set": {"count": _int(0, 99), "shown": _int(0, 48)},
+    "helper.task": {"taskId": _str(REF_MAX), "taskKey": _str(REF_MAX), "role": _enum(HELPER_ROLES), "status": _enum(HELPER_STATUSES),
+                    "title": _str(300), "tool": _str(80), "progress": _str(300), "result": _str(900),
+                    "toolUseCount": _int(0, 100000), "model": _str(120)},
     "handoff": {"to": _str(AGENT_MAX), "via": _enum(HANDOFF_VIA)},
     "visitor": {"channel": ("channel",)},
     "cron.fire": {"name": _str(NAME_MAX), "runAt": _int(), "ok": _BOOL},
@@ -157,7 +162,7 @@ JOURNAL_ONLY = frozenset({"run", "state"})
 OFFICE_WIDE = frozenset({"project.done", "standup.start", "standup.end", "tournament.start", "tournament.match",
                          "tournament.end", "paper.ready", "settings", "day"})
 # Kinds the journal keeps past its per-day cap (design 1.4).
-PRIORITY = frozenset({"needs.open", "needs.close", "task.done", "project.done", "standup.start", "standup.end",
+PRIORITY = frozenset({"needs.open", "needs.close", "task.done", "helper.task", "project.done", "standup.start", "standup.end",
                       "tournament.end", "paper.ready", "state"})
 # Fields never written to the journal: chat-opening handles (OpenClaw session keys can hold a
 # sender id) and the full settings view.
