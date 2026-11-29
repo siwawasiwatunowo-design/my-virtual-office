@@ -384,7 +384,8 @@
     function syncTeamRoster() {
         if (!life.enabled()) return;
         var h = H(), parent = findHermesParent();
-        if (!h || !parent) return;
+        if (!h) return;
+        if (!parent) { if (teamParentKey) { removeTeamMembers(); teamParentKey = ''; } return; }
         if (teamParentKey && teamParentKey !== parent.key) removeTeamMembers();
         teamParentKey = parent.key;
         var sp = h.spots ? h.spots() : {};
@@ -466,7 +467,11 @@
         h.openChat(hit.key, { panel: 'tasks' });
         return true;
     }
-    function teamHover(x, y) { return !!teamHitTest(x, y, false); }
+    function teamHover(x, y) {
+        var hit = teamHitTest(x, y, false);
+        if (hit) { hoverHit = hit; hoverAt = now(); return true; }
+        return false;
+    }
     function teamHitLabel(hit) {
         var m = hit.member, task = m.task;
         var text = m.role.name + ' · ' + m.role.title + ' — ' + teamStatus(m);
