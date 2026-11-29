@@ -50,14 +50,20 @@ def _within_allowed_root(tool_name, args, kwargs):
     if not roots:
         return False
     args = args if isinstance(args, dict) else {}
-    base = Path(str(kwargs.get("cwd") or os.getcwd())).expanduser()
+    cwd = kwargs.get("cwd")
+    base = Path(str(cwd)).expanduser() if cwd else None
     candidates = [args.get(key) for key in ("path", "file_path", "filepath", "directory", "root", "workspace") if args.get(key)]
     if not candidates:
         return False
     for raw in candidates:
         try:
             path = Path(str(raw)).expanduser()
-            path = (base / path).resolve() if not path.is_absolute() else path.resolve()
+            if not path.is_absolute():
+                if base is None:
+                    return False
+                path = (base / path).resolve()
+            else:
+                path = path.resolve()
             if not any(path == root or root in path.parents for root in roots):
                 return False
         except (OSError, RuntimeError, ValueError):
@@ -155,7 +161,7 @@ def register(ctx):
             "builder_executor": (
                 "You are Raka, the read-only builder. Inspect files and architecture, identify the exact change "
                 "needed, and propose a patch or test plan. You must not write, patch, delete, commit, change "
-                "permissions, run a terminal, or delegate. Read only within HERMES_VO_ALLOWED_ROOTS."
+                "permissions, run a terminal, or delegate. Read only within HERMES_VO_ALLOWED_ROOTS; use absolute paths unless the session working directory is explicitly supplied."
             ),
         }
         return {"context": f"{instructions.get(role, 'You are an unmapped child. Stop and report that your role is not configured.')} Task ID: {task_id}."}
