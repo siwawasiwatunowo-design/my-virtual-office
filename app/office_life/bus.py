@@ -67,7 +67,7 @@ class LifeBus(provider_hub.ChatHub):
             return
         try:
             restored = collections.OrderedDict()
-            days = list(reversed(journal.days()[:14]))
+            days = list(reversed(journal.days()))
             for day_row in days:
                 cursor = 0
                 while True:
