@@ -23,7 +23,10 @@ export function roleOf(goal) {
 export function taskOf(c, prev = {}, type = '') {
   const status = STATUS[String(c.status || '')] || prev.status || 'running';
   const tail = Array.isArray(c.output_tail) ? c.output_tail.slice(-1)[0] : null;
-  const t = { ...prev, id: String(c.subagent_id || prev.id), status, title: String(c.goal || prev.title || 'Subagent').slice(0, 300), runtime: 'subagent', kind: 'subagent', ...roleOf(c.goal || prev.title) };
+  const identity = c.goal ? roleOf(c.goal) : { roleId: prev.roleId || 'unmapped', taskKey: prev.taskKey || 'unlinked' };
+  const title = String(c.goal || prev.title || 'Subagent').replace(ROLE_MARKER, '').replace(TASK_MARKER, '').trim();
+  const t = { ...prev, id: String(c.subagent_id || prev.id), status, title: (title || 'Subagent').slice(0, 300),
+    runtime: 'subagent', kind: 'subagent', ...identity };
   if (typeof c.model === 'string' && c.model) t.model = c.model.slice(0, 120);
   const tool = c.tool_name || c.last_tool || (tail && tail.tool);
   if (tool) t.lastToolName = String(tool).slice(0, 80);
@@ -90,6 +93,7 @@ export class LinkTasks {
       this.report({ task, key, profile, sid });
       out.push(task);
     }
+    this.count(profile);
     return out;
   }
   /** { active, recent }: running and queued; the latest finished, the most recent first. */
