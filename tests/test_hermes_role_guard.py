@@ -93,6 +93,8 @@ class GuardTests(unittest.TestCase):
                 self.assertIsNone(self.pre(tool_name="read_file", args={"path": str(Path(allowed) / "notes.md")}, session_id="child", cwd=allowed))
                 blocked = self.pre(tool_name="read_file", args={"path": str(Path(denied) / "secret.md")}, session_id="child", cwd=allowed)
                 self.assertEqual("block", blocked["action"])
+                relative = self.pre(tool_name="read_file", args={"path": "notes.md"}, session_id="child")
+                self.assertEqual("block", relative["action"])
         finally:
             if old is None:
                 os.environ.pop("HERMES_VO_ALLOWED_ROOTS", None)
