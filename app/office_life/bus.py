@@ -36,18 +36,47 @@ class LifeBus(provider_hub.ChatHub):
     def _init_open(self):
         self._needs = collections.OrderedDict()  # (agent, ref) -> needs.open event
         self._interns = {}
+        self._helper_tasks = collections.OrderedDict()  # (agent, task id) -> latest persisted helper task
+        self._helper_tasks_restored = False
         self._moods = {}
         self._standup = None
         self._tournament = None
 
     def configure(self, journal=None, roster=None, enabled=None):
+        restore = False
         with self._lock:
             if journal is not None:
                 self.journal = journal
+                if not self._helper_tasks_restored:
+                    self._helper_tasks_restored = True
+                    restore = True
             if roster is not None:
                 self._roster = roster
             if enabled is not None:
                 self._enabled = enabled
+        if restore:
+            self._restore_helper_tasks()
+
+    def _restore_helper_tasks(self):
+        """Rebuild recent helper state from the durable Office Life journal after a server restart."""
+        journal = self.journal
+        if journal is None:
+            return
+        try:
+            days = list(reversed(journal.days()[:14]))
+            for day_row in days:
+                rows, _next = journal.read(day_row["day"], kinds=["helper.task"], limit=1000)
+                for row in rows:
+                    ev = events.from_journal_row(row)
+                    if not ev or not ev.get("agent") or not ev.get("taskId"):
+                        continue
+                    self._helper_tasks[(ev["agent"], ev["taskId"])] = ev
+                    self._helper_tasks.move_to_end((ev["agent"], ev["taskId"]))
+            while len(self._helper_tasks) > 500:
+                self._helper_tasks.popitem(last=False)
+        except Exception:
+            # A damaged or unavailable journal must not prevent the office from starting.
+            return
 
     # ── filters ──
     @staticmethod
@@ -126,6 +155,18 @@ class LifeBus(provider_hub.ChatHub):
                 ev["need"] = held["need"]
             key, ttl = events.dedupe_key(ev)
             self._ttl[key] = now + ttl
+            return True
+        if kind == "helper.task":
+            slot = (agent, ev.get("taskId") or "")
+            if not slot[1]:
+                return False
+            previous = self._helper_tasks.get(slot)
+            if previous == ev:
+                return False
+            self._helper_tasks[slot] = dict(ev)
+            self._helper_tasks.move_to_end(slot)
+            while len(self._helper_tasks) > 500:
+                self._helper_tasks.popitem(last=False)
             return True
         if kind == "interns.set":
             count = int(ev.get("count") or 0)
@@ -265,7 +306,13 @@ class LifeBus(provider_hub.ChatHub):
                               "matches": [copy.deepcopy(tour["matches"][k]) for k in sorted(tour["matches"])],
                               "cheers": [{"match": m, "agent": a, "count": n}
                                          for (m, a), n in sorted(tour["cheers"].items())]}
-        out = {"needs": needs, "interns": interns, "moods": moods}
+        helper_tasks = {}
+        for (agent, _task_id), task in self._helper_tasks.items():
+            if shown(agent):
+                helper_tasks.setdefault(agent, []).append(dict(task))
+        for agent in helper_tasks:
+            helper_tasks[agent] = helper_tasks[agent][-20:]
+        out = {"needs": needs, "interns": interns, "moods": moods, "helperTasks": helper_tasks}
         if standup:
             out["standup"] = standup
         if tournament:
