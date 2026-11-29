@@ -350,8 +350,9 @@
     function findHermesParent() {
         var h = H(), rows = h && h.agents ? h.agents() : [];
         for (var i = 0; i < rows.length; i++) {
-            var a = rows[i], kind = a && a.provider && String(a.provider.kind || '').toLowerCase();
-            if (kind === 'hermes' && a.key) return a;
+            var a = rows[i];
+            var kind = a && String(a.providerKind || (a.provider && a.provider.kind) || a.provider || '').toLowerCase();
+            if (kind === 'hermes' && (a.statusKey || a.key || a.id)) return a;
         }
         return null;
     }
@@ -386,8 +387,9 @@
         var h = H(), parent = findHermesParent();
         if (!h) return;
         if (!parent) { if (teamParentKey) { removeTeamMembers(); teamParentKey = ''; } return; }
-        if (teamParentKey && teamParentKey !== parent.key) removeTeamMembers();
-        teamParentKey = parent.key;
+        var parentKey = String(parent.statusKey || parent.key || parent.id);
+        if (teamParentKey && teamParentKey !== parentKey) removeTeamMembers();
+        teamParentKey = parentKey;
         var sp = h.spots ? h.spots() : {};
         TEAM_ROLES.forEach(function (role) {
             var member = teamMembers.find(function (m) { return m.role.id === role.id; });
