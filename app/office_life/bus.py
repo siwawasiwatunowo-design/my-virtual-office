@@ -177,8 +177,11 @@ class LifeBus(provider_hub.ChatHub):
             if not slot[1]:
                 return False
             previous = self._helper_tasks.get(slot)
-            if previous == ev:
-                return False
+            if previous is not None:
+                previous_state = {key: value for key, value in previous.items() if key != "at"}
+                current_state = {key: value for key, value in ev.items() if key != "at"}
+                if previous_state == current_state:
+                    return False
             self._helper_tasks[slot] = dict(ev)
             self._helper_tasks.move_to_end(slot)
             while len(self._helper_tasks) > 500:
