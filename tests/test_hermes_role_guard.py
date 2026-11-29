@@ -1,4 +1,6 @@
 import importlib.util
+import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,13 +20,32 @@ class FakeContext:
 
 class GuardTests(unittest.TestCase):
     def setUp(self):
+        self._state_dir = tempfile.TemporaryDirectory()
+        self._old_state = os.environ.get("HERMES_VO_GUARD_STATE")
+        os.environ["HERMES_VO_GUARD_STATE"] = str(Path(self._state_dir.name) / "children.json")
         guard._CHILDREN.clear()
         self.ctx = FakeContext()
         guard.register(self.ctx)
         self.pre = self.ctx.hooks["pre_tool_call"]
 
+    def tearDown(self):
+        if self._old_state is None:
+            os.environ.pop("HERMES_VO_GUARD_STATE", None)
+        else:
+            os.environ["HERMES_VO_GUARD_STATE"] = self._old_state
+        self._state_dir.cleanup()
+
     def goal(self, role="builder_executor", task="20261129-hermes-guard-001"):
         return f"[[HERMES_ROLE:{role}]][[HERMES_TASK:{task}]] inspect"
+
+    def test_child_role_binding_survives_plugin_process_restart(self):
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
+                                         child_subagent_id="sa-1", child_goal=self.goal())
+        guard._CHILDREN.clear()
+        restarted = FakeContext()
+        guard.register(restarted)
+        blocked = restarted.hooks["pre_tool_call"](tool_name="terminal", args={}, session_id="child")
+        self.assertEqual("block", blocked["action"])
 
     def test_parent_and_child_turns_receive_their_role_sop(self):
         parent_context = self.ctx.hooks["pre_llm_call"](session_id="parent")["context"]
