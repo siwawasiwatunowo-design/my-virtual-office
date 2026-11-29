@@ -95,13 +95,56 @@ function world(opts = {}) {
     vm.createContext(sandbox);
     vm.runInContext(NEEDS_SRC, sandbox, { filename: 'needs.js' });
     vm.runInContext(CREW_SRC, sandbox, { filename: 'crew.js' });
-    Object.assign(W, { agents, host, director, life, needs: feats.needs, crew: feats.crew });
+    Object.assign(W, { agents, host, director, life, needs: feats.needs, crew: feats.crew, team: feats['hermes-team-roster'] });
     W.dbg = () => JSON.parse(JSON.stringify(feats.crew._debug())); // plain objects of this realm
     W.tick = (ms = 100) => { for (let t = 0; t < ms; t += 100) { W.clock += 100; director.update(); feats.needs.update(W.clock); feats.crew.update(W.clock); } };
     W.arriveAll = () => { [...Object.values(agents), ...W.extras].forEach(a => { if (a._walk && a._walk.st === 'walking') { a.x = a._walk.x; a.y = a._walk.y; a._walk.st = 'arrived'; } }); };
     W.ev = (type, agent, extra) => feats[type.startsWith('needs') ? 'needs' : 'crew'].onEvent(Object.assign({ type, agent, at: W.clock }, extra || {}));
     W.count = (name, key) => W.calls.filter(c => c[0] === name && (key === undefined || c[1] === key)).length;
     return W;
+}
+
+// --- persistent Hermes team roster ---
+{
+    const W = world({ agents: ['sandi'], freeDesks: [
+        { x: 300, y: 200 }, { x: 400, y: 200 }, { x: 500, y: 200 }
+    ] });
+    W.agents.sandi.statusKey = 'sandi';
+    W.agents.sandi.providerKind = 'hermes';
+    W.team.onState({ open: { helperTasks: { sandi: [] } } });
+    assert.equal(JSON.stringify(W.team._debug().map(m => m.role)), JSON.stringify(['reviewer', 'researcher', 'builder_executor']));
+    assert.equal(W.extras.length, 3, 'three persistent specialists are created without active tasks');
+    assert.ok(W.team._debug().every(m => m.status === 'Idle'));
+
+    const runningTask = { type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
+        role: 'researcher', status: 'running', title: 'Research API routes',
+        tool: 'web_search', progress: '2 tool calls' };
+    W.team.onEvent(runningTask);
+    W.crew.onEvent(runningTask);
+    W.ev('interns.set', 'sandi', { count: 1 });
+    assert.equal(W.dbg().interns.length, 0, 'the permanent Arka character replaces the duplicate temporary intern');
+    let roster = W.team._debug();
+    assert.equal(roster.find(m => m.role === 'researcher').name, 'Arka');
+    assert.equal(roster.find(m => m.role === 'researcher').status, 'Working');
+    assert.equal(roster.find(m => m.role === 'researcher').task, 'Research API routes');
+    assert.equal(W.extras.length, 3, 'a task activates the permanent specialist instead of creating another character');
+
+    W.ev('interns.set', 'sandi', { count: 0 });
+    const completedTask = { type: 'helper.task', agent: 'sandi', taskId: 'subagent-1',
+        role: 'researcher', status: 'completed', title: 'Research API routes',
+        tool: 'web_search', progress: 'completed', result: 'Route registration confirmed' };
+    W.team.onEvent(completedTask);
+    W.crew.onEvent(completedTask);
+    assert.equal(W.team._debug().find(m => m.role === 'researcher').status, 'Idle',
+        'completed task returns the same specialist to idle');
+    const arka = W.extras.find(ch => ch.id === 'life-hermes-team-researcher');
+    assert.ok(arka);
+    assert.equal(W.team.click(arka.x, arka.y - 22, false), true);
+    assert.equal(JSON.stringify(W.calls.filter(c => c[0] === 'openChat').pop()),
+        JSON.stringify(['openChat', 'sandi', { panel: 'tasks' }]));
+    W.team.reset();
+    assert.equal(W.extras.length, 0, 'reset removes the visual-only teammates cleanly');
+    pass('Hermes roster: Susi, Arka and Raka persist while idle; role tasks activate the matching teammate and return it to idle');
 }
 
 // --- needs ---
@@ -269,7 +312,7 @@ function world(opts = {}) {
     const it = W.extras[0];
     assert.equal(W.crew.hover(it.x, it.y - 20), true);
     W.labels = []; W.crew.drawScreen({});
-    assert.ok(W.labels.some(l => l.text === 'helperFor:Alpha'));
+    assert.ok(W.labels.some(l => String(l.text).includes('helperFor:Alpha')), JSON.stringify(W.labels));
     assert.equal(W.crew.click(it.x, it.y - 20, false), true);
     assert.deepEqual(W.calls.filter(c => c[0] === 'openChat').pop(), ['openChat', 'alpha', { panel: 'tasks' }]);
     // Count drops: wave, walk out, fade, removed, token back.

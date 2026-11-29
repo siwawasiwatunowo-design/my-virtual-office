@@ -12,6 +12,7 @@ on:
       - "integrations/hermes-agent/virtual-office-guard/**"
       - "tests/test_hermes_role_*.py"
       - "tests/test_hermes_*.mjs"
+      - "tests/test_life_needs_crew.mjs"
       - "tests/test_v13_interns_all.mjs"
       - ".github/workflows/hermes-role-tests.yml"
   push:
@@ -40,3 +41,5 @@ jobs:
         run: node tests/test_hermes_role_markers.mjs
       - name: Test 2D helper mapping
         run: node tests/test_v13_interns_all.mjs
+      - name: Test persistent 2D team roster and Office Life crew
+        run: node tests/test_life_needs_crew.mjs
