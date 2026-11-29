@@ -10,12 +10,20 @@ const KEEP = 100;           // finished children remembered per connection
 const fail = (code, message) => Object.assign(new Error(message), { code });
 const STATUS = { queued: 'queued', running: 'running', completed: 'completed', failed: 'failed', error: 'failed', timeout: 'timed_out', interrupted: 'cancelled' };
 const iso = v => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v < 1e11 ? v * 1000 : v) : typeof v === 'string' && Number.isFinite(Date.parse(v)) ? Date.parse(v) : undefined);
+const ROLE_MARKER = /\[\[HERMES_ROLE:(reviewer|researcher|builder_executor)\]\]/g;
+const TASK_MARKER = /\[\[HERMES_TASK:(\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*-\d{3})\]\]/ig;
+export function roleOf(goal) {
+  const text = String(goal || '');
+  const roles = [...text.matchAll(ROLE_MARKER)];
+  const tasks = [...text.matchAll(TASK_MARKER)];
+  return { roleId: roles.length === 1 ? roles[0][1] : 'unmapped', taskKey: tasks.length === 1 ? tasks[0][1] : 'unlinked' };
+}
 
 /** A Hermes subagent (an event's payload — `type` its event —, or a subagent.list row) as a task of the side panel. */
 export function taskOf(c, prev = {}, type = '') {
   const status = STATUS[String(c.status || '')] || prev.status || 'running';
   const tail = Array.isArray(c.output_tail) ? c.output_tail.slice(-1)[0] : null;
-  const t = { ...prev, id: String(c.subagent_id || prev.id), status, title: String(c.goal || prev.title || 'Subagent').slice(0, 300), runtime: 'subagent', kind: 'subagent' };
+  const t = { ...prev, id: String(c.subagent_id || prev.id), status, title: String(c.goal || prev.title || 'Subagent').slice(0, 300), runtime: 'subagent', kind: 'subagent', ...roleOf(c.goal || prev.title) };
   if (typeof c.model === 'string' && c.model) t.model = c.model.slice(0, 120);
   const tool = c.tool_name || c.last_tool || (tail && tail.tool);
   if (tool) t.lastToolName = String(tool).slice(0, 80);
@@ -79,6 +87,7 @@ export class LinkTasks {
       const was = this.kids.get(String(c.subagent_id));
       const task = taskOf(c, was ? was.task : {});
       this.remember(task.id, { task, key, profile, sid });
+      this.report({ task, key, profile, sid });
       out.push(task);
     }
     return out;
@@ -133,7 +142,7 @@ export class LinkTasks {
     if (String(p.taskId || '').startsWith('cron:')) throw fail('bad_request', 'A scheduled job is paused from the provider\'s Automations page');
     const x = this.mine(p);
     const r = await this.link.request('subagent.interrupt', { session_id: x.sid, profile: x.profile, subagent_id: x.task.id });
-    if (r && r.found) { x.task = { ...x.task, status: 'cancelled', endedAt: Date.now(), execution: { state: 'finished' } }; this.tell(x); this.count(x.profile); }
+    if (r && r.found) { x.task = { ...x.task, status: 'cancelled', endedAt: Date.now(), execution: { state: 'finished' } }; this.tell(x); this.report(x); this.count(x.profile); }
     return { cancelled: !!(r && r.found), ...(r && !r.found ? { reason: 'It had already finished' } : {}), task: x.task };
   }
 
@@ -148,6 +157,7 @@ export class LinkTasks {
     const x = { task: taskOf({ ...p, ...extra }, was ? was.task : {}, evt.type), key, profile: live ? live.profile : '', sid };
     this.remember(id, x);
     this.tell(x);
+    this.report(x);
     this.count(x.profile);
   }
   tell(x) {
@@ -165,6 +175,12 @@ export class LinkTasks {
       if (was) { clearTimeout(was.timer); this.pending.delete(id); }
       this.send(e);
     }
+  }
+  report(x) {
+    try {
+      this.emit({ type: 'agent.helper.task', kind: this.kind, connectionId: this.link.connectionId,
+        agentKey: x.profile, sessionKey: x.key, taskId: x.task.id, task: x.task });
+    } catch { /* the bus refused it */ }
   }
   send(e) { try { this.emit({ type: 'session.task', kind: this.kind, connectionId: this.link.connectionId, ...e }); } catch { /* the bus refused it */ } }
   onDown() {
