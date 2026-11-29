@@ -46,8 +46,13 @@ class GuardTests(unittest.TestCase):
             self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": self.goal()}, session_id=child)["action"])
 
     def test_child_mapping_is_removed_on_stop(self):
-        self.ctx.hooks["subagent_start"](child_session_id="child", child_goal=self.goal())
-        self.ctx.hooks["subagent_stop"](child_session_id="child")
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
+        self.ctx.hooks["subagent_stop"](parent_session_id="parent", child_status="completed")
+        self.assertIsNone(self.pre(tool_name="write_file", args={}, session_id="child"))
+
+    def test_child_mapping_is_removed_when_its_session_ends(self):
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
+        self.ctx.hooks["on_session_end"](session_id="child")
         self.assertIsNone(self.pre(tool_name="write_file", args={}, session_id="child"))
 
 
