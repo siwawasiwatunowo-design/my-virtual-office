@@ -48,13 +48,23 @@ def register(ctx):
                     "child_id": str(child_subagent_id or ""),
                 }
 
-    def on_subagent_stop(child_session_id=None, **kwargs):
-        if child_session_id:
+    def on_subagent_stop(parent_session_id=None, **kwargs):
+        # Hermes serializes this observer on the parent thread and supplies the parent session,
+        # not child_session_id. The single-child policy makes this mapping unambiguous.
+        parent = str(parent_session_id or "")
+        if parent:
             with _LOCK:
-                _CHILDREN.pop(str(child_session_id), None)
+                for sid, child in list(_CHILDREN.items()):
+                    if child.get("parent_session_id") == parent:
+                        _CHILDREN.pop(sid, None)
+
+    def on_session_end(session_id=None, **kwargs):
+        if session_id:
+            with _LOCK:
+                _CHILDREN.pop(str(session_id), None)
 
     def on_pre_tool_call(tool_name=None, args=None, session_id=None, **kwargs):
-        name, sid = str(tool_name or ""), str(session_id or "")
+        name, sid = str(tool_name or ""), str(session_id or kwargs.get("task_id") or "")
         with _LOCK:
             child = dict(_CHILDREN.get(sid, {}))
         if child:
@@ -74,4 +84,5 @@ def register(ctx):
 
     ctx.register_hook("subagent_start", on_subagent_start)
     ctx.register_hook("subagent_stop", on_subagent_stop)
+    ctx.register_hook("on_session_end", on_session_end)
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
