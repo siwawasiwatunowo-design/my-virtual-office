@@ -23,7 +23,7 @@ Allowed child roles are `reviewer`, `researcher`, and `builder_executor`. Missin
 
 The `virtual-office-guard` Hermes plugin registers `pre_tool_call`, `subagent_start`, and `subagent_stop`. It rejects multi-child batches, requires valid role/task markers, blocks nested delegation, and restricts Raka to `read_file`, `search_files`, `web_search`, `web_extract`, `skill_view`, and `session_search`.
 
-This is Hermes tool-dispatch enforcement, not an OS sandbox. Raka cannot write files or invoke a terminal through Hermes tools, but this does not replace OS permissions or filesystem isolation. Keep the project/workspace path explicit and do not grant a broader parent toolset than necessary.
+This is Hermes tool-dispatch enforcement, not an OS sandbox. Raka cannot write files or invoke a terminal through Hermes tools, but this does not replace OS permissions or filesystem isolation. For an additional read boundary, set `HERMES_VO_ALLOWED_ROOTS` to a colon-separated list of allowed WSL paths before starting the Gateway, for example `/home/you/workspace/daybook:/home/you/workspace/hermes-setup`. When set, `read_file` and `search_files` are blocked unless every supplied path resolves inside one of those roots. Keep the project/workspace path explicit and do not grant a broader parent toolset than necessary.
 
 ## Hermes configuration
 
