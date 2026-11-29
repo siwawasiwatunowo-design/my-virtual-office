@@ -24,14 +24,22 @@ class HelperPersistenceTests(unittest.TestCase):
                 "type": "helper.task", "agent": "sandi", "provider": "hermes",
                 "taskId": "subagent-1", "taskKey": "20261129-hermes-persistence-001",
                 "role": "researcher", "status": "running", "title": "Research Hermes events",
-                "tool": "web_search", "progress": "Reading official documentation", "at": int(now * 1000),
+                "tool": "web_search", "progress": "running · 2 tool calls", "toolUseCount": 2, "at": int(now * 1000),
+            })
+            first.publish({
+                "type": "helper.task", "agent": "sandi", "provider": "hermes",
+                "taskId": "subagent-1", "taskKey": "20261129-hermes-persistence-001",
+                "role": "researcher", "status": "completed", "title": "Research Hermes events",
+                "tool": "web_search", "progress": "completed · 3 tool calls", "toolUseCount": 3,
+                "result": "Confirmed the provider event contract.", "at": int(now * 1000) + 1,
             })
             restarted = LifeBus(clock=clock, journal=journal)
             task = restarted.open_state()["helperTasks"]["sandi"][0]
             self.assertEqual("researcher", task["role"])
-            self.assertEqual("running", task["status"])
+            self.assertEqual("completed", task["status"])
             self.assertEqual("web_search", task["tool"])
             self.assertEqual("20261129-hermes-persistence-001", task["taskKey"])
+            self.assertEqual("Confirmed the provider event contract.", task["result"])
 
     def test_layer_task_is_published_as_a_helper_task(self):
         now = time.time()
@@ -48,10 +56,21 @@ class HelperPersistenceTests(unittest.TestCase):
                 "title": "Inspect API", "lastToolName": "read_file", "progressSummary": "Checking routes",
             },
         }, int(now * 1000), None)
-        task = next(event for event in seen if event["type"] == "helper.task")
-        self.assertEqual(("builder_executor", "running", "read_file"),
+        source._task("sandi", "hermes", {
+            "taskId": "subagent-2",
+            "task": {
+                "id": "subagent-2", "runtime": "subagent", "status": "completed",
+                "roleId": "builder_executor", "taskKey": "20261129-hermes-builder-001",
+                "title": "Inspect API", "lastToolName": "read_file", "toolUseCount": 4,
+                "terminalSummary": "Found the route registration point.",
+            },
+        }, int(now * 1000) + 1, None)
+        tasks = [event for event in seen if event["type"] == "helper.task"]
+        task = tasks[-1]
+        self.assertEqual(("builder_executor", "completed", "read_file"),
                          (task["role"], task["status"], task["tool"]))
         self.assertEqual("20261129-hermes-builder-001", task["taskKey"])
+        self.assertEqual("Found the route registration point.", task["result"])
 
 
 if __name__ == "__main__":
