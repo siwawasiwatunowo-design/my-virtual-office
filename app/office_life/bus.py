@@ -65,13 +65,18 @@ class LifeBus(provider_hub.ChatHub):
         try:
             days = list(reversed(journal.days()[:14]))
             for day_row in days:
-                rows, _next = journal.read(day_row["day"], kinds=["helper.task"], limit=1000)
-                for row in rows:
-                    ev = events.from_journal_row(row)
-                    if not ev or not ev.get("agent") or not ev.get("taskId"):
-                        continue
-                    self._helper_tasks[(ev["agent"], ev["taskId"])] = ev
-                    self._helper_tasks.move_to_end((ev["agent"], ev["taskId"]))
+                cursor = 0
+                while True:
+                    rows, next_cursor = journal.read(day_row["day"], after=cursor, kinds=["helper.task"], limit=1000)
+                    for row in rows:
+                        ev = events.from_journal_row(row)
+                        if not ev or not ev.get("agent") or not ev.get("taskId"):
+                            continue
+                        self._helper_tasks[(ev["agent"], ev["taskId"])] = ev
+                        self._helper_tasks.move_to_end((ev["agent"], ev["taskId"]))
+                    if next_cursor is None:
+                        break
+                    cursor = next_cursor
             while len(self._helper_tasks) > 500:
                 self._helper_tasks.popitem(last=False)
         except Exception:
