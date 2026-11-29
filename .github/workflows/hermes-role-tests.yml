@@ -1,4 +1,5 @@
 name: Hermes P0/P1 integration tests
+# Includes durable completed-result replay coverage.
 
 on:
   pull_request:
