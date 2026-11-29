@@ -87,6 +87,7 @@ function world(opts = {}) {
     W.tick = (ms = 100) => { for (let t = 0; t < ms; t += 100) { W.clock += 100; director.update(); feats.crew.update(W.clock); } };
     W.arriveAll = () => W.extras.forEach(a => { if (a._walk && a._walk.st === 'walking') { a.x = a._walk.x; a.y = a._walk.y; a._walk.st = 'arrived'; } });
     W.set = (agent, count) => feats.crew.onEvent({ type: 'interns.set', agent, count, at: W.clock });
+    W.onEvent = event => feats.crew.onEvent(event);
     W.chip = () => { W.labels = []; feats.crew.drawScreen({}); return W.labels.filter(l => /^helpers/.test(l)); };
     return W;
 }
@@ -116,7 +117,7 @@ function checkSpots(W, label) {
 {
     const W = world();
     W.set('alpha', 1);
-    W.crew.onEvent({ type: 'helper.task', agent: 'alpha', taskId: 'child-1', role: 'researcher',
+    W.onEvent({ type: 'helper.task', agent: 'alpha', taskId: 'child-1', role: 'researcher',
         status: 'running', title: 'Research the current provider', tool: 'web_search', progress: 'Checking primary sources' });
     W.tick(100); W.arriveAll(); W.tick(200);
     const worker = W.dbg().interns[0];
