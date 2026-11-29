@@ -98,9 +98,10 @@ def register(ctx):
         name = str(tool_name or "")
         sid = str(session_id or "")
         task_id = str(kwargs.get("task_id") or "")
+        parent_sid = sid or task_id
         with _LOCK:
             child = dict(_CHILDREN.get(sid) or _CHILDREN.get(task_id) or {})
-            active_child = any(row.get("parent_session_id") == sid for row in _CHILDREN.values())
+            active_child = any(row.get("parent_session_id") == parent_sid for row in _CHILDREN.values())
         if child:
             role = child.get("role", "unmapped")
             if name == "delegate_task":
@@ -120,7 +121,43 @@ def register(ctx):
                 return {"action": "block", "message": error}
         return None
 
+    def on_pre_llm_call(session_id=None, **kwargs):
+        sid = str(session_id or kwargs.get("task_id") or "")
+        with _LOCK:
+            child = dict(_CHILDREN.get(sid, {}))
+        if not child:
+            return {"context": (
+                "You are Sandi, the lead coordinator for the My Virtual Office team. "
+                "Delegate to exactly one child at a time and wait for its result before dispatching another. "
+                "Use exactly one role marker and one unique task marker in every child goal: "
+                "[[HERMES_ROLE:reviewer|researcher|builder_executor]] "
+                "[[HERMES_TASK:YYYYMMDD-topic-001]]. "
+                "Susi is the independent reviewer; Arka researches and verifies sources; "
+                "Raka is the read-only builder who inspects and proposes changes but never edits files. "
+                "Review the child result, verify it against the task, then give the user one consolidated answer."
+            )}
+        role = child.get("role")
+        task_id = child.get("task_id", "")
+        instructions = {
+            "reviewer": (
+                "You are Susi, the independent reviewer. Review the assigned task against its acceptance criteria, "
+                "look for omissions and regressions, and report concrete findings with evidence. Do not claim work "
+                "was implemented unless you verified it."
+            ),
+            "researcher": (
+                "You are Arka, the researcher. Gather and cross-check reliable sources, distinguish facts from "
+                "inference, and return concise findings with source links. Do not modify project files."
+            ),
+            "builder_executor": (
+                "You are Raka, the read-only builder. Inspect files and architecture, identify the exact change "
+                "needed, and propose a patch or test plan. You must not write, patch, delete, commit, change "
+                "permissions, run a terminal, or delegate. Read only within HERMES_VO_ALLOWED_ROOTS."
+            ),
+        }
+        return {"context": f"{instructions.get(role, 'You are an unmapped child. Stop and report that your role is not configured.')} Task ID: {task_id}."}
+
     ctx.register_hook("subagent_start", on_subagent_start)
     ctx.register_hook("subagent_stop", on_subagent_stop)
     ctx.register_hook("on_session_end", on_session_end)
     ctx.register_hook("pre_tool_call", on_pre_tool_call)
+    ctx.register_hook("pre_llm_call", on_pre_llm_call)
