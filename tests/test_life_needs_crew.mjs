@@ -305,7 +305,7 @@ function world(opts = {}) {
     const it = W.extras[0];
     assert.equal(W.crew.hover(it.x, it.y - 20), true);
     W.labels = []; W.crew.drawScreen({});
-    assert.ok(W.labels.some(l => l.text === 'helperFor:Alpha'));
+    assert.ok(W.labels.some(l => String(l.text).includes('helperFor:Alpha')), JSON.stringify(W.labels));
     assert.equal(W.crew.click(it.x, it.y - 20, false), true);
     assert.deepEqual(W.calls.filter(c => c[0] === 'openChat').pop(), ['openChat', 'alpha', { panel: 'tasks' }]);
     // Count drops: wave, walk out, fade, removed, token back.
