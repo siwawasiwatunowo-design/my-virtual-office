@@ -112,6 +112,20 @@ function checkSpots(W, label) {
     return d;
 }
 
+// A real Hermes helper event gives the 2D worker its role, task and current tool.
+{
+    const W = world();
+    W.set('alpha', 1);
+    W.crew.onEvent({ type: 'helper.task', agent: 'alpha', taskId: 'child-1', role: 'researcher',
+        status: 'running', title: 'Research the current provider', tool: 'web_search', progress: 'Checking primary sources' });
+    W.tick(100); W.arriveAll(); W.tick(200);
+    const worker = W.dbg().interns[0];
+    assert.equal(worker.roleId, 'researcher');
+    assert.equal(worker.taskTitle, 'Research the current provider');
+    assert.equal(worker.tool, 'web_search');
+    pass('2D helper is mapped to Arka from real role/task telemetry');
+}
+
 // 1, 5, 12 and 30 helpers on one agent.
 for (const n of [1, 5, 12, 30]) {
     const W = world();
