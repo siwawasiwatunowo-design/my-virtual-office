@@ -32,6 +32,9 @@ class LifeBus(provider_hub.ChatHub):
         self._ttl = collections.OrderedDict()   # dedupe key -> expiry (s)
         self._event_listeners = []
         self._init_open()
+        if journal is not None:
+            self._helper_tasks_restored = True
+            self._restore_helper_tasks()
 
     def _init_open(self):
         self._needs = collections.OrderedDict()  # (agent, ref) -> needs.open event
