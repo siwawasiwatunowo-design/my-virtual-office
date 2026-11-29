@@ -48,7 +48,7 @@ def _within_allowed_root(tool_name, args, kwargs):
     except (OSError, RuntimeError, ValueError):
         return False
     if not roots:
-        return True
+        return False
     args = args if isinstance(args, dict) else {}
     base = Path(str(kwargs.get("cwd") or os.getcwd())).expanduser()
     candidates = [args.get(key) for key in ("path", "file_path", "filepath", "directory", "root", "workspace") if args.get(key)]
