@@ -45,6 +45,30 @@ class GuardTests(unittest.TestCase):
             self.assertIsNone(self.pre(tool_name="read_file", args={}, session_id=child))
             self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": self.goal()}, session_id=child)["action"])
 
+    def test_active_child_blocks_a_second_dispatch_until_it_stops(self):
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
+        blocked = self.pre(tool_name="delegate_task", args={"goal": self.goal("researcher")}, session_id="parent")
+        self.assertEqual("block", blocked["action"])
+        self.ctx.hooks["subagent_stop"](parent_session_id="parent", child_status="completed")
+        self.assertIsNone(self.pre(tool_name="delegate_task", args={"goal": self.goal("researcher")}, session_id="parent"))
+
+    def test_optional_workspace_roots_restrict_rakas_file_reads(self):
+        import os
+        import tempfile
+        old = os.environ.get("HERMES_VO_ALLOWED_ROOTS")
+        try:
+            with tempfile.TemporaryDirectory() as allowed, tempfile.TemporaryDirectory() as denied:
+                os.environ["HERMES_VO_ALLOWED_ROOTS"] = allowed
+                self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
+                self.assertIsNone(self.pre(tool_name="read_file", args={"path": str(Path(allowed) / "notes.md")}, session_id="child", cwd=allowed))
+                blocked = self.pre(tool_name="read_file", args={"path": str(Path(denied) / "secret.md")}, session_id="child", cwd=allowed)
+                self.assertEqual("block", blocked["action"])
+        finally:
+            if old is None:
+                os.environ.pop("HERMES_VO_ALLOWED_ROOTS", None)
+            else:
+                os.environ["HERMES_VO_ALLOWED_ROOTS"] = old
+
     def test_child_mapping_is_removed_on_stop(self):
         self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child", child_goal=self.goal())
         self.ctx.hooks["subagent_stop"](parent_session_id="parent", child_status="completed")
