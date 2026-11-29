@@ -40,7 +40,15 @@ plugins:
     - virtual-office-guard
 ```
 
-Install the plugin directory at `~/.hermes/plugins/virtual-office-guard/`, restart the Hermes Gateway, and confirm `hermes plugins list` shows it enabled. The same plugin hook API is used by CLI and Gateway sessions. In WSL Debian, `~` means the Linux user's home directory.
+From the repository root in WSL Debian, install it with:
+
+```bash
+mkdir -p ~/.hermes/plugins
+cp -a integrations/hermes-agent/virtual-office-guard ~/.hermes/plugins/
+export HERMES_VO_ALLOWED_ROOTS="$HOME/workspace/daybook:$HOME/workspace/hermes-setup"
+```
+
+Replace the example roots with the actual directories Raka may inspect. Make sure the environment variable is also present in the process that starts the Hermes Gateway. Restart the Gateway and confirm `hermes plugins list` shows the plugin enabled. The same plugin hook API is used by CLI and Gateway sessions. In WSL Debian, `~` means the Linux user's home directory. This PR does not change the existing Virtual Office port binding; keep the deployment's current `8092` binding.
 
 ## Virtual Office behavior
 
