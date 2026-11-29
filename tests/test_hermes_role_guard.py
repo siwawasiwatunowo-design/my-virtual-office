@@ -26,6 +26,16 @@ class GuardTests(unittest.TestCase):
     def goal(self, role="builder_executor", task="20261129-hermes-guard-001"):
         return f"[[HERMES_ROLE:{role}]][[HERMES_TASK:{task}]] inspect"
 
+    def test_parent_and_child_turns_receive_their_role_sop(self):
+        parent_context = self.ctx.hooks["pre_llm_call"](session_id="parent")["context"]
+        self.assertIn("Sandi", parent_context)
+        self.assertIn("one child at a time", parent_context)
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
+                                         child_subagent_id="sa-1", child_goal=self.goal())
+        child_context = self.ctx.hooks["pre_llm_call"](session_id="child")["context"]
+        self.assertIn("Raka", child_context)
+        self.assertIn("must not write", child_context)
+
     def test_parent_must_dispatch_exactly_one_marked_child(self):
         self.assertEqual("block", self.pre(tool_name="delegate_task", args={"tasks": [{"goal": self.goal()}, {"goal": self.goal()}]}, session_id="parent")["action"])
         self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": "unmarked"}, session_id="parent")["action"])
