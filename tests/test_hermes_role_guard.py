@@ -1,0 +1,55 @@
+import importlib.util
+import unittest
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[1] / "integrations" / "hermes-agent" / "virtual-office-guard" / "__init__.py"
+spec = importlib.util.spec_from_file_location("virtual_office_guard", PLUGIN)
+guard = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guard)
+
+
+class FakeContext:
+    def __init__(self):
+        self.hooks = {}
+
+    def register_hook(self, name, callback):
+        self.hooks[name] = callback
+
+
+class GuardTests(unittest.TestCase):
+    def setUp(self):
+        guard._CHILDREN.clear()
+        self.ctx = FakeContext()
+        guard.register(self.ctx)
+        self.pre = self.ctx.hooks["pre_tool_call"]
+
+    def goal(self, role="builder_executor", task="20261129-hermes-guard-001"):
+        return f"[[HERMES_ROLE:{role}]][[HERMES_TASK:{task}]] inspect"
+
+    def test_parent_must_dispatch_exactly_one_marked_child(self):
+        self.assertEqual("block", self.pre(tool_name="delegate_task", args={"tasks": [{"goal": self.goal()}, {"goal": self.goal()}]}, session_id="parent")["action"])
+        self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": "unmarked"}, session_id="parent")["action"])
+        self.assertIsNone(self.pre(tool_name="delegate_task", args={"goal": self.goal()}, session_id="parent"))
+
+    def test_raka_is_read_only_and_cannot_delegate(self):
+        self.ctx.hooks["subagent_start"](parent_session_id="parent", child_session_id="child",
+                                         child_subagent_id="sa-1", child_goal=self.goal())
+        self.assertIsNone(self.pre(tool_name="read_file", args={"path": "x"}, session_id="child"))
+        for tool in ("write_file", "patch", "terminal", "git_commit", "delegate_task", "unknown_tool"):
+            self.assertEqual("block", self.pre(tool_name=tool, args={}, session_id="child")["action"], tool)
+
+    def test_susi_and_arka_keep_parent_tool_access_but_no_nested_delegation(self):
+        for role in ("reviewer", "researcher"):
+            child = "child-" + role
+            self.ctx.hooks["subagent_start"](child_session_id=child, child_goal=self.goal(role))
+            self.assertIsNone(self.pre(tool_name="read_file", args={}, session_id=child))
+            self.assertEqual("block", self.pre(tool_name="delegate_task", args={"goal": self.goal()}, session_id=child)["action"])
+
+    def test_child_mapping_is_removed_on_stop(self):
+        self.ctx.hooks["subagent_start"](child_session_id="child", child_goal=self.goal())
+        self.ctx.hooks["subagent_stop"](child_session_id="child")
+        self.assertIsNone(self.pre(tool_name="write_file", args={}, session_id="child"))
+
+
+if __name__ == "__main__":
+    unittest.main()
