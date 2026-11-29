@@ -85,14 +85,17 @@ def register(ctx):
         parent = str(parent_session_id or "")
         if parent:
             with _LOCK:
+                child_id = str(kwargs.get("child_subagent_id") or "")
                 for sid, child in list(_CHILDREN.items()):
-                    if child.get("parent_session_id") == parent:
+                    if child.get("parent_session_id") == parent or (child_id and child.get("child_id") == child_id):
                         _CHILDREN.pop(sid, None)
 
     def on_session_end(session_id=None, **kwargs):
         if session_id:
             with _LOCK:
-                _CHILDREN.pop(str(session_id), None)
+                child = _CHILDREN.pop(str(session_id), None)
+                if child and child.get("child_id"):
+                    _CHILDREN.pop(str(child["child_id"]), None)
 
     def on_pre_tool_call(tool_name=None, args=None, session_id=None, **kwargs):
         name = str(tool_name or "")
