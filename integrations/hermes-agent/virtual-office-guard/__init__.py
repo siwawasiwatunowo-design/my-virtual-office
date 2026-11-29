@@ -1,8 +1,11 @@
 """Hermes runtime guardrails for the My Virtual Office four-role workflow."""
 from __future__ import annotations
+import json
 import os
 import re
+import tempfile
 import threading
+import time
 from pathlib import Path
 
 ROLE_MARKER = re.compile(r"\[\[HERMES_ROLE:(reviewer|researcher|builder_executor)\]\]")
@@ -10,6 +13,46 @@ TASK_MARKER = re.compile(r"\[\[HERMES_TASK:(\d{8}-[a-z0-9]+(?:-[a-z0-9]+)*-\d{3}
 READ_ONLY_TOOLS = frozenset({"read_file", "search_files", "web_search", "web_extract", "skill_view", "session_search"})
 _LOCK = threading.RLock()
 _CHILDREN = {}
+_STATE_TTL_SECONDS = 7 * 24 * 60 * 60
+
+
+def _state_path():
+    configured = os.environ.get("HERMES_VO_GUARD_STATE")
+    return Path(configured).expanduser() if configured else Path.home() / ".hermes" / "virtual-office-guard" / "children.json"
+
+
+def _refresh_children():
+    path = _state_path()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        now = time.time()
+        valid = {
+            str(key): dict(value)
+            for key, value in raw.items()
+            if isinstance(value, dict) and now - float(value.get("started_at", now)) <= _STATE_TTL_SECONDS
+        }
+    except (OSError, ValueError, TypeError):
+        return False
+    with _LOCK:
+        _CHILDREN.clear()
+        _CHILDREN.update(valid)
+    return True
+
+
+def _save_children():
+    path = _state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _LOCK:
+        snapshot = {key: dict(value) for key, value in _CHILDREN.items()}
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=str(path.parent), delete=False) as stream:
+            temp_path = stream.name
+            json.dump(snapshot, stream, ensure_ascii=True)
+        os.replace(temp_path, path)
+    finally:
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
 
 
 def _markers(goal):
@@ -75,39 +118,48 @@ def register(ctx):
     def on_subagent_start(child_session_id=None, child_goal=None, child_subagent_id=None, **kwargs):
         role, task_id = _markers(child_goal)
         if child_session_id or child_subagent_id:
+            _refresh_children()
             row = {
                 "role": role or "unmapped", "task_id": task_id or "unlinked",
                 "child_id": str(child_subagent_id or ""),
                 "parent_session_id": str(kwargs.get("parent_session_id") or ""),
+                "started_at": time.time(),
             }
             with _LOCK:
                 for key in (child_session_id, child_subagent_id):
                     if key:
                         _CHILDREN[str(key)] = row
+            _save_children()
 
     def on_subagent_stop(parent_session_id=None, **kwargs):
         # Hermes serializes this observer on the parent thread and supplies the parent session,
         # not child_session_id. The single-child policy makes this mapping unambiguous.
         parent = str(parent_session_id or "")
         if parent:
+            _refresh_children()
             with _LOCK:
                 child_id = str(kwargs.get("child_subagent_id") or "")
                 for sid, child in list(_CHILDREN.items()):
                     if child.get("parent_session_id") == parent or (child_id and child.get("child_id") == child_id):
                         _CHILDREN.pop(sid, None)
+            _save_children()
 
     def on_session_end(session_id=None, **kwargs):
         if session_id:
+            _refresh_children()
             with _LOCK:
                 child = _CHILDREN.pop(str(session_id), None)
                 if child and child.get("child_id"):
                     _CHILDREN.pop(str(child["child_id"]), None)
+            _save_children()
 
     def on_pre_tool_call(tool_name=None, args=None, session_id=None, **kwargs):
         name = str(tool_name or "")
         sid = str(session_id or "")
         task_id = str(kwargs.get("task_id") or "")
         parent_sid = sid or task_id
+        if not _refresh_children():
+            return {"action": "block", "message": "Virtual Office guard state is unavailable; tool access is blocked."}
         with _LOCK:
             child = dict(_CHILDREN.get(sid) or _CHILDREN.get(task_id) or {})
             active_child = any(row.get("parent_session_id") == parent_sid for row in _CHILDREN.values())
@@ -132,6 +184,8 @@ def register(ctx):
 
     def on_pre_llm_call(session_id=None, **kwargs):
         sid = str(session_id or kwargs.get("task_id") or "")
+        if not _refresh_children():
+            return {"context": "Virtual Office guard state is unavailable. Do not delegate or attempt tool actions; report the guard-state error."}
         with _LOCK:
             child = dict(_CHILDREN.get(sid, {}))
         if not child:
@@ -166,6 +220,8 @@ def register(ctx):
         }
         return {"context": f"{instructions.get(role, 'You are an unmapped child. Stop and report that your role is not configured.')} Task ID: {task_id}."}
 
+    _refresh_children()
+    _save_children()
     ctx.register_hook("subagent_start", on_subagent_start)
     ctx.register_hook("subagent_stop", on_subagent_stop)
     ctx.register_hook("on_session_end", on_session_end)
