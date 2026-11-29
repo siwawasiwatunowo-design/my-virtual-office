@@ -1,0 +1,49 @@
+# Hermes roles and Virtual Office telemetry
+
+This integration uses the existing Hermes provider connection and Office Life journal. It does not create extra Hermes profiles, a second observer server, or a second dashboard.
+
+## Stable role mapping
+
+| Role ID | Identity | Responsibility |
+|---|---|---|
+| `lead_agent` | Sandi | Single user-facing lead, task routing, acceptance, final response |
+| `reviewer` | Susi | Independent review against acceptance criteria |
+| `researcher` | Arka | Research and source verification |
+| `builder_executor` | Raka | Read-only inspection and patch/test proposals |
+
+Sandi is the parent session. Every specialist child goal must include exactly one role marker and one canonical task marker:
+
+```text
+[[HERMES_ROLE:researcher]][[HERMES_TASK:20261129-hermes-research-001]]
+```
+
+Allowed child roles are `reviewer`, `researcher`, and `builder_executor`. Missing or duplicate markers are rejected; the office never guesses a role from an avatar, wording, or model identity.
+
+## Runtime guard
+
+The `virtual-office-guard` Hermes plugin registers `pre_tool_call`, `subagent_start`, and `subagent_stop`. It rejects multi-child batches, requires valid role/task markers, blocks nested delegation, and restricts Raka to `read_file`, `search_files`, `web_search`, `web_extract`, `skill_view`, and `session_search`.
+
+This is Hermes tool-dispatch enforcement, not an OS sandbox. Raka cannot write files or invoke a terminal through Hermes tools, but this does not replace OS permissions or filesystem isolation. Keep the project/workspace path explicit and do not grant a broader parent toolset than necessary.
+
+## Hermes configuration
+
+Merge these keys into the existing `~/.hermes/config.yaml`; do not replace the file or duplicate its `delegation` key:
+
+```yaml
+delegation:
+  max_concurrent_children: 1
+  max_spawn_depth: 1
+  gateway_mode: inline
+
+plugins:
+  enabled:
+    - virtual-office-guard
+```
+
+Install the plugin directory at `~/.hermes/plugins/virtual-office-guard/`, restart the Hermes Gateway, and confirm `hermes plugins list` shows it enabled. The same plugin hook API is used by CLI and Gateway sessions. In WSL Debian, `~` means the Linux user's home directory.
+
+## Virtual Office behavior
+
+The Hermes provider layer emits a task event for each observed child even when the parent chat is not open. Office Life stores allowlisted metadata in its daily journal and restores recent helper state on restart. The 2D helper uses the explicit role marker; its hover label shows role, task, current tool, and progress.
+
+Only metadata is persisted: role, task ID, title, tool name, progress/result summaries, tool count, and model. Raw prompts, tool arguments, file contents, credentials, and complete tool results are not written to the Office Life journal.
