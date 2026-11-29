@@ -837,7 +837,8 @@
         // Tests / debugging.
         _debug: function () {
             return { internCount: Object.assign({}, internCount), internShare: Object.assign({}, internShare), maxShown: maxShown,
-                interns: interns.map(function (it) { return { parent: it.parent, index: it.index, phase: it.phase, seat: it.seat && it.seat.kind, x: Math.round(it.ch.x), y: Math.round(it.ch.y),
+                interns: interns.map(function (it) { return { parent: it.parent, index: it.index, phase: it.phase, seat: it.seat && it.seat.kind, roleId: it.roleId,
+                    taskTitle: it.task && it.task.title || '', tool: it.task && it.task.tool || '', x: Math.round(it.ch.x), y: Math.round(it.ch.y),
                     sx: it.seat && it.seat.x, sy: it.seat && it.seat.y }; }),
                 couriers: couriers.map(function (c) { return { agent: c.agent, channel: c.chan.id, phase: c.phase }; }),
                 envelopes: envelopes.map(function (e) { return { agent: e.agent, channel: e.chan.id, count: e.count }; }),
