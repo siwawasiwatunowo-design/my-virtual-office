@@ -86,7 +86,7 @@
     function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
     // Events that carry state: still applied when they arrive late (> 30 s).
-    var STATEFUL = { 'needs.open': 1, 'needs.close': 1, 'interns.set': 1, 'mood': 1, 'cron.done': 1, 'project.done': 1,
+    var STATEFUL = { 'needs.open': 1, 'needs.close': 1, 'interns.set': 1, 'helper.task': 1, 'mood': 1, 'cron.done': 1, 'project.done': 1,
         'standup.start': 1, 'standup.end': 1, 'tournament.start': 1, 'tournament.match': 1, 'tournament.end': 1,
         'paper.ready': 1, 'settings': 1, 'day': 1 };
     var STALE_MS = 30000;
