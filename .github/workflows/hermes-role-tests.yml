@@ -15,7 +15,7 @@ on:
       - "tests/test_v13_interns_all.mjs"
       - ".github/workflows/hermes-role-tests.yml"
   push:
-    branches: [feat/hermes-p0-p1-real-role-office]
+    branches: [main, feat/hermes-p0-p1-real-role-office]
   workflow_dispatch:
 
 jobs:
