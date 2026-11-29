@@ -26,6 +26,8 @@ export const EVENT_SPEC = Object.freeze({
   'agent.need': { agentKey: 's', needId: 's!', need: 'e:approval|question!', state: 'e:open|closed!', outcome: 's', expiresAt: 'n' },
   // (My Virtual Office) how many helpers (subagents) an agent has working now, whichever chat started them: its interns
   'agent.helpers': { agentKey: 's!', children: 'n!' },
+  // A real Hermes child task, whether or not its parent chat is currently open in the office.
+  'agent.helper.task': { agentKey: 's!', sessionKey: 's', taskId: 's', task: 'K!' },
   // a session's progress card changed with no run of this installation's there (a refresh, another channel, a job)
   'session.card': { sessionKey: 's!', steps: 'P', markdown: 'T', revision: 'n', updatedAt: 'n' },
   // a background task started from a session someone has open (a subagent, a scheduled job): changed, gone, or all of
@@ -169,6 +171,8 @@ export function task(name, v) {
   for (const k of ['lastActivity', 'progressSummary', 'terminalSummary', 'error']) if (typeof v[k] === 'string' && v[k]) out[k] = v[k].slice(0, 2000);
   for (const k of ['createdAt', 'startedAt', 'endedAt', 'updatedAt']) { const t = when(v[k]); if (t !== undefined) out[k] = t; }
   if (Number.isInteger(v.toolUseCount) && v.toolUseCount >= 0) out.toolUseCount = v.toolUseCount;
+  if (typeof v.roleId === 'string' && ['reviewer', 'researcher', 'builder_executor', 'unmapped'].includes(v.roleId)) out.roleId = v.roleId;
+  if (typeof v.taskKey === 'string' && v.taskKey) out.taskKey = v.taskKey.slice(0, 120);
   if (typeof v.hasTranscript === 'boolean') out.hasTranscript = v.hasTranscript;
   if (typeof v.here === 'boolean') out.here = v.here;
   if (typeof v.label === 'string' && v.label && !out.title) out.title = v.label.slice(0, 300);
