@@ -43,8 +43,8 @@ plugins:
 From the repository root in WSL Debian, install it with:
 
 ```bash
-mkdir -p ~/.hermes/plugins
-cp -a integrations/hermes-agent/virtual-office-guard ~/.hermes/plugins/
+mkdir -p ~/.hermes/plugins/virtual-office-guard
+cp -a integrations/hermes-agent/virtual-office-guard/. ~/.hermes/plugins/virtual-office-guard/
 export HERMES_VO_ALLOWED_ROOTS="$HOME/workspace/daybook:$HOME/workspace/hermes-setup"
 ```
 
